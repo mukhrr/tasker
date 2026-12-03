@@ -31,13 +31,13 @@ export function owedPosts(
 ): OwedPosts {
   const live = role === 'reviewer' && task.status === 'awaiting_payment';
   return {
-    bz: live && task.bz_posted_at === null,
+    bz: live && !task.bz_posted_at,
     price:
       live &&
       task.additional_bugs_fixed > 0 &&
       task.payment_date !== null &&
       task.payment_date.slice(0, 10) <= today &&
-      task.price_comment_posted_at === null,
+      !task.price_comment_posted_at,
   };
 }
 

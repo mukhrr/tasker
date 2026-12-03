@@ -18,7 +18,8 @@ import { TextCell } from './cells/text-cell';
 import { NoteCell } from './cells/note-cell';
 import { TurnCell } from './cells/turn-cell';
 import { HighlightText } from './highlight-text';
-import { taskRole, whoseTurn } from '@/lib/role';
+import { owedPosts, taskRole, whoseTurn } from '@/lib/role';
+import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TaskRowActions } from './task-row-actions';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -77,7 +78,23 @@ export function TaskRow({
   ctx,
 }: TaskRowProps) {
   const role = taskRole(task);
-  const turn = whoseTurn(task.status, role);
+  const owed = task.archived
+    ? { bz: false, price: false }
+    : owedPosts(task, role, new Date().toLocaleDateString('en-CA'));
+  const turn = whoseTurn(task.status, role, owed);
+  const markPosted = (which: 'bz' | 'price') => {
+    const col = which === 'bz' ? 'bz_posted_at' : 'price_comment_posted_at';
+    void ctx.handleUpdateTask(task.id, { [col]: new Date().toISOString() });
+    toast(
+      which === 'bz' ? 'BZ marked posted' : 'Price increase marked posted',
+      {
+        action: {
+          label: 'Undo',
+          onClick: () => void ctx.handleUpdateTask(task.id, { [col]: null }),
+        },
+      }
+    );
+  };
   const isConfirmingDelete = ctx.deleteConfirmId === task.id;
 
   const staleRowBg = getStaleRowBg(
@@ -159,7 +176,7 @@ export function TaskRow({
 
       {showTurn && !visibleColumnKeys.includes('status') && (
         <td className="whitespace-nowrap px-3 py-2 sm:px-4">
-          <TurnCell turn={turn} />
+          <TurnCell turn={turn} owed={owed} onMarkPosted={markPosted} />
         </td>
       )}
 
@@ -183,7 +200,7 @@ export function TaskRow({
             ? [
                 cell,
                 <td key="turn" className="whitespace-nowrap px-3 py-2 sm:px-4">
-                  <TurnCell turn={turn} />
+                  <TurnCell turn={turn} owed={owed} onMarkPosted={markPosted} />
                 </td>,
               ]
             : [cell];
