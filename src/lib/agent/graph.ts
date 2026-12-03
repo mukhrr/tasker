@@ -706,7 +706,11 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
           ) ?? undefined,
       };
       if (task.is_reviewer === true || update.role === 'reviewer') {
-        const posts = cplusPosts(comments, username);
+        const posts = cplusPosts(
+          comments,
+          username,
+          facts.production_deploy_at
+        );
         update.bz_posted_at = posts.bz ?? undefined;
         update.price_comment_posted_at = posts.price ?? undefined;
       }

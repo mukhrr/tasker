@@ -253,23 +253,34 @@ const BZ_POST_RES = [
   /^#+\s*BugZero Checklist/im,
   /^#+\s*No checklist (is )?needed/im,
 ];
-const PRICE_POST_RES = [
-  /^#+\s*Price increase request/im,
-  // Older free-text asks, before the C+ process doc's template.
-  /(increase|bump|raise)\b.{0,40}\b(bounty|price|amount)|(bounty|price|amount)\b.{0,40}\b(increase|bump|raise)/i,
-];
+const PRICE_TEMPLATE_RE = /^#+\s*Price increase request/im;
+// Older free-text asks, before the C+ process doc's template. "amount" is left
+// out: Expensify test steps say "increase the amount" all the time.
+const PRICE_FREE_TEXT_RE =
+  /(increase|bump|raise)\b.{0,40}\b(bounty|price|compensation)|(bounty|price|compensation)\b.{0,40}\b(increase|bump|raise)/i;
 
+// freeTextSince is the production deploy: a free-text ask before it is about
+// something else (no proposals yet, scope), not the post-regression request.
 export function cplusPosts(
   comments: { body: string; created_at: string; user: { login: string } }[],
-  username: string
+  username: string,
+  freeTextSince: string | null = null
 ): { bz: string | null; price: string | null } {
   const login = username.toLowerCase();
   const own = comments
     .filter((c) => c.user.login.toLowerCase() === login)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const first = (res: RegExp[]) =>
-    own.find((c) => res.some((re) => re.test(c.body)))?.created_at ?? null;
-  return { bz: first(BZ_POST_RES), price: first(PRICE_POST_RES) };
+  const isBz = (body: string) => BZ_POST_RES.some((re) => re.test(body));
+  const isPrice = (c: { body: string; created_at: string }) =>
+    PRICE_TEMPLATE_RE.test(c.body) ||
+    (freeTextSince !== null &&
+      c.created_at >= freeTextSince &&
+      !isBz(c.body) &&
+      PRICE_FREE_TEXT_RE.test(c.body));
+  return {
+    bz: own.find((c) => isBz(c.body))?.created_at ?? null,
+    price: own.find(isPrice)?.created_at ?? null,
+  };
 }
 
 // The answer is stored once, so only decide on positive evidence. A model

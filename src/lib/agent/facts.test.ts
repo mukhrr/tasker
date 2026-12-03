@@ -724,15 +724,50 @@ describe('cplusPosts', () => {
       ).price
     ).not.toBeNull();
     expect(
-      cplusPosts([c('mukhrr', 'Btw, can we increase bounty here?!')], 'mukhrr')
-        .price
+      cplusPosts(
+        [c('mukhrr', 'Btw, can we increase bounty here?!')],
+        'mukhrr',
+        '2026-11-30T00:00:00Z'
+      ).price
     ).not.toBeNull();
+  });
+
+  it('only counts a free-text ask made after the production deploy', () => {
+    const early = c(
+      'mukhrr',
+      'can we increase the bounty here? no proposals yet',
+      '2026-11-01T00:00:00Z'
+    );
+    expect(
+      cplusPosts([early], 'mukhrr', '2026-11-20T00:00:00Z').price
+    ).toBeNull();
+    expect(cplusPosts([early], 'mukhrr', null).price).toBeNull();
+  });
+
+  it('does not read a test step about an amount as a price ask', () => {
+    expect(
+      cplusPosts(
+        [
+          c(
+            'mukhrr',
+            '# BugZero Checklist:\n1. Increase the price to 20 and save',
+            '2026-12-01T00:00:00Z'
+          ),
+          c(
+            'mukhrr',
+            'Verify you can increase the amount to 20',
+            '2026-12-01T00:00:00Z'
+          ),
+        ],
+        'mukhrr',
+        '2026-11-20T00:00:00Z'
+      ).price
+    ).toBeNull();
   });
 
   it('does not read a plain amount as a price ask', () => {
     expect(
-      cplusPosts([c('mukhrr', 'well, original price was $250')], 'mukhrr')
-        .price
+      cplusPosts([c('mukhrr', 'well, original price was $250')], 'mukhrr').price
     ).toBeNull();
   });
 
