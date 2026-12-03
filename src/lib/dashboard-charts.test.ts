@@ -31,6 +31,7 @@ describe('assignedPerDay', () => {
       task({ assigned_date: '2026-11-24', is_reviewer: true }),
       task({ assigned_date: '2026-11-12' }),
       task({ assigned_date: '2026-10-01' }),
+      task({ assigned_date: '2026-11-24', archived: true }),
     ];
     const r = assignedPerDay(tasks, now);
     expect(r.days).toHaveLength(10);

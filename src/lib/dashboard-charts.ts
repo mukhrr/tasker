@@ -50,6 +50,7 @@ export function assignedPerDay(
   });
   const index = new Map(rows.map((r, i) => [r.date, i]));
   for (const t of tasks) {
+    if (t.archived) continue;
     const i = t.assigned_date
       ? index.get(t.assigned_date.slice(0, 10))
       : undefined;
