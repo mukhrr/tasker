@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { useDashboardData } from '@/components/dashboard-data-provider';
 import { waitForQueuedSync } from '@/lib/sync-poll';
 import { getAttentionScore, getStatusGroup, getStaleDays } from '@/lib/status';
-import { taskRole, whoseTurn } from '@/lib/role';
+import { taskRole, turnOf } from '@/lib/role';
 import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
 import {
@@ -179,7 +179,7 @@ export function useTaskTable() {
       if (t.archived) continue;
       const r = taskRole(t);
       counts[r] += 1;
-      if (whoseTurn(t.status, r) === 'me') counts.myTurn += 1;
+      if (turnOf(t) === 'me') counts.myTurn += 1;
     }
     return counts;
   }, [tasksCrud.tasks]);
@@ -204,9 +204,7 @@ export function useTaskTable() {
     }
 
     if (yourTurnActive) {
-      filtered = filtered.filter(
-        (t) => whoseTurn(t.status, 'reviewer') === 'me'
-      );
+      filtered = filtered.filter((t) => turnOf(t) === 'me');
     }
 
     // Apply filters
@@ -238,8 +236,8 @@ export function useTaskTable() {
         : sortConfig;
     const sorted = [...filtered].sort((a, b) => {
       if (yourTurnFirst) {
-        const aMine = whoseTurn(a.status, role) === 'me' ? 0 : 1;
-        const bMine = whoseTurn(b.status, role) === 'me' ? 0 : 1;
+        const aMine = turnOf(a) === 'me' ? 0 : 1;
+        const bMine = turnOf(b) === 'me' ? 0 : 1;
         if (aMine !== bMine) return aMine - bMine;
       }
       const dir = sort.direction === 'asc' ? 1 : -1;
@@ -255,7 +253,7 @@ export function useTaskTable() {
         note: (t) => t.note?.toLowerCase() ?? null,
         created_at: (t) => t.created_at,
         updated_at: (t) => t.updated_at,
-        turn: (t) => TURN_RANK[String(whoseTurn(t.status, taskRole(t)))],
+        turn: (t) => TURN_RANK[String(turnOf(t))],
       };
       const getter = fieldMap[sort.key];
       if (!getter) return 0;
@@ -487,11 +485,13 @@ export function useTaskTable() {
   );
 
   const handleUpdateTask = useCallback(
-    async (id: string, updates: Partial<Task>) => {
+    async (id: string, updates: Partial<Task>): Promise<boolean> => {
       try {
         await tasksCrud.updateTask(id, updates);
+        return true;
       } catch {
         toast.error('Failed to update');
+        return false;
       }
     },
     [tasksCrud]

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { owedPosts, statusesForRole, taskRole, whoseTurn } from './role';
+import {
+  owedPosts,
+  statusesForRole,
+  taskRole,
+  turnOf,
+  whoseTurn,
+} from './role';
 
 describe('taskRole', () => {
   it('treats only true as reviewer', () => {
@@ -124,5 +130,25 @@ describe('owedPosts', () => {
         today
       )
     ).toEqual({ bz: false, price: false });
+  });
+});
+
+describe('turnOf', () => {
+  const task = {
+    is_reviewer: true,
+    archived: false,
+    status: 'awaiting_payment',
+    additional_bugs_fixed: 0,
+    payment_date: null,
+    bz_posted_at: null,
+    price_comment_posted_at: null,
+  };
+
+  it('counts an owed post as my turn, as the Your turn filter needs', () => {
+    expect(turnOf(task, '2026-12-10')).toBe('me');
+  });
+
+  it('ignores owed posts on archived rows', () => {
+    expect(turnOf({ ...task, archived: true }, '2026-12-10')).toBeNull();
   });
 });

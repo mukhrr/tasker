@@ -65,3 +65,24 @@ export function statusesForRole<T extends { key: string; role?: StatusRole }>(
     (s) => s.key === keep || !s.role || s.role === 'both' || s.role === role
   );
 }
+
+export function localToday(now: Date = new Date()): string {
+  return now.toLocaleDateString('en-CA');
+}
+
+const NOTHING_OWED: OwedPosts = { bz: false, price: false };
+
+export function taskOwedPosts(
+  task: Parameters<typeof owedPosts>[0] &
+    Pick<Task, 'is_reviewer' | 'archived'>,
+  today: string = localToday()
+): OwedPosts {
+  return task.archived ? NOTHING_OWED : owedPosts(task, taskRole(task), today);
+}
+
+export function turnOf(
+  task: Parameters<typeof taskOwedPosts>[0],
+  today: string = localToday()
+): Turn {
+  return whoseTurn(task.status, taskRole(task), taskOwedPosts(task, today));
+}

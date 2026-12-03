@@ -18,7 +18,7 @@ import { TextCell } from './cells/text-cell';
 import { NoteCell } from './cells/note-cell';
 import { TurnCell } from './cells/turn-cell';
 import { HighlightText } from './highlight-text';
-import { owedPosts, taskRole, whoseTurn } from '@/lib/role';
+import { taskOwedPosts, taskRole, whoseTurn } from '@/lib/role';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TaskRowActions } from './task-row-actions';
@@ -78,13 +78,14 @@ export function TaskRow({
   ctx,
 }: TaskRowProps) {
   const role = taskRole(task);
-  const owed = task.archived
-    ? { bz: false, price: false }
-    : owedPosts(task, role, new Date().toLocaleDateString('en-CA'));
+  const owed = taskOwedPosts(task);
   const turn = whoseTurn(task.status, role, owed);
-  const markPosted = (which: 'bz' | 'price') => {
+  const markPosted = async (which: 'bz' | 'price') => {
     const col = which === 'bz' ? 'bz_posted_at' : 'price_comment_posted_at';
-    void ctx.handleUpdateTask(task.id, { [col]: new Date().toISOString() });
+    const ok = await ctx.handleUpdateTask(task.id, {
+      [col]: new Date().toISOString(),
+    });
+    if (!ok) return;
     toast(
       which === 'bz' ? 'BZ marked posted' : 'Price increase marked posted',
       {
@@ -307,9 +308,11 @@ function CellContent({
           value={task.status}
           role={taskRole(task)}
           additionalBugsFixed={task.additional_bugs_fixed ?? 0}
-          onAdditionalBugsChange={(count) =>
-            ctx.handleUpdateTask(task.id, { additional_bugs_fixed: count })
-          }
+          onAdditionalBugsChange={async (count) => {
+            await ctx.handleUpdateTask(task.id, {
+              additional_bugs_fixed: count,
+            });
+          }}
           statuses={ctx.statuses}
           onChange={(status) => {
             const matched = ctx.statuses.find((s) => s.key === status);
