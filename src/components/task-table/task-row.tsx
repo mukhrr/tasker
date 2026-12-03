@@ -22,12 +22,23 @@ import { taskRole, whoseTurn } from '@/lib/role';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TaskRowActions } from './task-row-actions';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Link2 } from 'lucide-react';
+import type { BracketPart } from '@/lib/link-groups';
 import type { Task } from '@/types/database';
 import type { ColumnKey } from './column-config';
 import type { TaskTableContext } from './use-task-table';
 
+const BRACKET_CLASS: Record<BracketPart, string> = {
+  first: 'top-1/2 bottom-0 rounded-tl-md border-t-2',
+  middle: 'inset-y-0',
+  last: 'top-0 bottom-1/2 rounded-bl-md border-b-2',
+};
+
 interface TaskRowProps {
   task: Task;
+  bracket: BracketPart | null;
+  /** Linked tasks hidden by the current tab, filter or search. */
+  hiddenPartners: number;
   isSyncing: boolean;
   search: string;
   visibleColumnKeys: ColumnKey[];
@@ -57,6 +68,8 @@ interface TaskRowProps {
 
 export function TaskRow({
   task,
+  bracket,
+  hiddenPartners,
   isSyncing,
   search,
   visibleColumnKeys,
@@ -84,7 +97,21 @@ export function TaskRow({
     <tr
       className={`group/row border-b last:border-b-0 hover:bg-muted/30 ${selected ? 'bg-primary/5' : ''} ${rowBg} ${task.archived ? 'opacity-50' : ''}`}
     >
-      <td className="w-10 px-3 py-2 sm:px-4">
+      <td className="relative w-10 px-3 py-2 sm:px-4">
+        {bracket && (
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute left-1 w-1.5 border-l-2 border-sky-400/70 ${BRACKET_CLASS[bracket]}`}
+          />
+        )}
+        {!bracket && hiddenPartners > 0 && (
+          <span
+            title={`Linked with ${hiddenPartners} task${hiddenPartners === 1 ? '' : 's'} not shown here`}
+            className="absolute top-1/2 left-0.5 -translate-y-1/2 text-sky-400/80"
+          >
+            <Link2 className="size-3" />
+          </span>
+        )}
         <Checkbox
           checked={selected}
           onCheckedChange={() => ctx.toggleSelected(task.id)}

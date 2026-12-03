@@ -170,6 +170,7 @@ export function useTasks<T extends TaskListItem = Task>(
       ai_summary: null,
       archived: false,
       is_reviewer: opts?.isReviewer ? true : null,
+      link_group: null,
       last_synced_at: null,
       status_changed_at: new Date().toISOString(),
       created_at: new Date().toISOString(),

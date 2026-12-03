@@ -41,6 +41,7 @@ export interface Task {
   archived: boolean;
   // null until the sync or the user decides.
   is_reviewer: boolean | null;
+  link_group: string | null;
   last_synced_at: string | null;
   status_changed_at: string;
   created_at: string;

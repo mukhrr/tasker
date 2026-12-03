@@ -8,6 +8,13 @@ import { getAttentionScore, getStatusGroup, getStaleDays } from '@/lib/status';
 import { taskRole, whoseTurn } from '@/lib/role';
 import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
+import {
+  bracketPart,
+  groupAdjacent,
+  hiddenPartners,
+  linkPlan,
+  unlinkPlan,
+} from '@/lib/link-groups';
 import type { Task, TaskStatusGroup } from '@/types/database';
 import type { ColumnKey, SortConfig, TaskFilters } from './column-config';
 import {
@@ -265,7 +272,7 @@ export function useTaskTable() {
       return 0;
     });
 
-    return sorted;
+    return groupAdjacent(sorted);
   }, [
     roleTasks,
     role,
@@ -320,8 +327,12 @@ export function useTaskTable() {
   const bulkNoun = (n: number) => `${n} task${n === 1 ? '' : 's'}`;
 
   const handleBulkUpdate = useCallback(
-    async (updates: Partial<Task>, description: string) => {
-      const ids = visibleSelectedIds;
+    async (
+      updates: Partial<Task>,
+      description: string,
+      targetIds: string[] = visibleSelectedIds
+    ) => {
+      const ids = targetIds;
       if (ids.length === 0) return;
 
       // Snapshot the prior values before the write so the toast can offer Undo.
@@ -373,6 +384,41 @@ export function useTaskTable() {
       );
     },
     [handleBulkUpdate, statusesCrud.statuses]
+  );
+
+  // Link and Unlink can touch unselected partners, so they pass their own ids.
+  const handleLink = useCallback(() => {
+    if (visibleSelectedIds.length < 2) return;
+    const { ids, group } = linkPlan(
+      tasksCrud.tasks,
+      visibleSelectedIds,
+      crypto.randomUUID()
+    );
+    return handleBulkUpdate({ link_group: group }, 'Linked', ids);
+  }, [tasksCrud.tasks, visibleSelectedIds, handleBulkUpdate]);
+
+  const handleUnlink = useCallback(() => {
+    const ids = unlinkPlan(tasksCrud.tasks, visibleSelectedIds);
+    if (ids.length === 0) return;
+    return handleBulkUpdate({ link_group: null }, 'Unlinked', ids);
+  }, [tasksCrud.tasks, visibleSelectedIds, handleBulkUpdate]);
+
+  const selectionHasLink = useMemo(() => {
+    const chosen = new Set(visibleSelectedIds);
+    return tasksCrud.tasks.some((t) => chosen.has(t.id) && t.link_group);
+  }, [tasksCrud.tasks, visibleSelectedIds]);
+
+  const visibleIds = useMemo(
+    () => new Set(filteredTasks.map((t) => t.id)),
+    [filteredTasks]
+  );
+  const getBracket = useCallback(
+    (index: number) => bracketPart(filteredTasks, index),
+    [filteredTasks]
+  );
+  const getHiddenPartners = useCallback(
+    (task: Task) => hiddenPartners(tasksCrud.tasks, visibleIds, task),
+    [tasksCrud.tasks, visibleIds]
   );
 
   const handleBulkDelete = useCallback(async () => {
@@ -592,6 +638,11 @@ export function useTaskTable() {
     handleBulkUpdate,
     handleBulkStatusChange,
     handleBulkDelete,
+    handleLink,
+    handleUnlink,
+    selectionHasLink,
+    getBracket,
+    getHiddenPartners,
 
     // CRUD
     handleAddTask,

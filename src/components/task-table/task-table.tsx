@@ -100,6 +100,9 @@ export function TaskTable() {
         onStatusChange={ctx.handleBulkStatusChange}
         onUpdate={ctx.handleBulkUpdate}
         onDelete={ctx.handleBulkDelete}
+        onLink={() => void ctx.handleLink()}
+        onUnlink={() => void ctx.handleUnlink()}
+        canUnlink={ctx.selectionHasLink}
         onClear={ctx.clearSelection}
       />
 
@@ -172,10 +175,12 @@ export function TaskTable() {
                   </td>
                 </tr>
               ) : (
-                ctx.filteredTasks.map((task) => (
+                ctx.filteredTasks.map((task, index) => (
                   <TaskRow
                     key={task.id}
                     task={task}
+                    bracket={ctx.getBracket(index)}
+                    hiddenPartners={ctx.getHiddenPartners(task)}
                     isSyncing={ctx.syncingTaskIds.has(task.id)}
                     search={ctx.search}
                     visibleColumnKeys={visibleColumnKeys}

@@ -6,6 +6,8 @@ import {
   Archive,
   ArchiveRestore,
   CircleDot,
+  Link2,
+  Unlink2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -41,6 +43,9 @@ export function BulkActionsBar({
   onStatusChange,
   onUpdate,
   onDelete,
+  onLink,
+  onUnlink,
+  canUnlink,
   onClear,
 }: {
   selectedCount: number;
@@ -51,6 +56,9 @@ export function BulkActionsBar({
   onStatusChange: (statusKey: string) => void;
   onUpdate: (updates: Partial<Task>, description: string) => void;
   onDelete: () => void;
+  onLink: () => void;
+  onUnlink: () => void;
+  canUnlink: boolean;
   onClear: () => void;
 }) {
   const [statusOpen, setStatusOpen] = useState(false);
@@ -144,6 +152,25 @@ export function BulkActionsBar({
         placeholder="Assigned date"
         className="h-8 text-sm"
       />
+
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-2"
+        disabled={selectedCount < 2}
+        title={selectedCount < 2 ? 'Select 2 or more tasks to link' : undefined}
+        onClick={onLink}
+      >
+        <Link2 className="h-3.5 w-3.5" />
+        Link
+      </Button>
+
+      {canUnlink && (
+        <Button variant="outline" size="sm" className="gap-2" onClick={onUnlink}>
+          <Unlink2 className="h-3.5 w-3.5" />
+          Unlink
+        </Button>
+      )}
 
       {/* Archiving in bulk empties the view under the user, so it confirms
           first — the Undo in the success toast is the second net. */}
