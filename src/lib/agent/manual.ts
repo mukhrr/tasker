@@ -34,6 +34,14 @@ export function assignedDateToWrite(
 
 // null means nobody has decided yet. The sync fills that once and never
 // changes a decided value, so a badge the user turned off stays off.
+// A set value came from an earlier sync or the user's click; either wins.
+export function postedToWrite(
+  current: string | null,
+  found: string | null | undefined
+): string | null {
+  return current === null && found ? found : null;
+}
+
 export function reviewerToWrite(
   task: Pick<Task, 'is_reviewer'>,
   role: string | null | undefined

@@ -6,6 +6,7 @@ import type { JevObservation } from './graph';
 import {
   assignedDateToWrite,
   paymentDateToWrite,
+  postedToWrite,
   reviewerToWrite,
   userSetStatus,
 } from './manual';
@@ -445,6 +446,22 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
         if (roleError) {
           fieldErrors.push(
             `Could not set the C+ badge on ${currentTask.issue_url}: ${roleError.message}`
+          );
+        }
+      }
+
+      for (const col of ['bz_posted_at', 'price_comment_posted_at'] as const) {
+        const posted = postedToWrite(currentTask[col] ?? null, update[col]);
+        if (!posted) continue;
+        // Filtered on null so a click during this run wins.
+        const { error: postError } = await supabase
+          .from('tasks')
+          .update({ [col]: posted })
+          .eq('id', update.taskId)
+          .is(col, null);
+        if (postError) {
+          fieldErrors.push(
+            `Could not record ${col} on ${currentTask.issue_url}: ${postError.message}`
           );
         }
       }

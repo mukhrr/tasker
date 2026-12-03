@@ -37,6 +37,7 @@ import {
   keepPending,
   unansweredReviewerFeedback,
   reviewerAssigned,
+  cplusPosts,
   decideRole,
   myDecisiveReview,
   authorMovedSinceMyReview,
@@ -80,6 +81,9 @@ export interface TaskUpdate {
   amount?: number | null;
   // Only set on positive evidence (facts.ts decideRole).
   role?: 'contributor' | 'reviewer';
+  // created_at of the developer's own C+ comments, reviewer tasks only.
+  bz_posted_at?: string;
+  price_comment_posted_at?: string;
   // Set only when a PR-comment lead became a new issue: the task moves to it.
   issue_url?: string;
   // The issue payment was moved to: the task is archived and that one tracked.
@@ -701,6 +705,11 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
             number
           ) ?? undefined,
       };
+      if (task.is_reviewer === true || update.role === 'reviewer') {
+        const posts = cplusPosts(comments, username);
+        update.bz_posted_at = posts.bz ?? undefined;
+        update.price_comment_posted_at = posts.price ?? undefined;
+      }
       // Record what the LLM said before Jev overwrites it, and only when
       // the LLM actually chose: under useJevStatus it was handed the answer,
       // so there is no independent opinion to agree or disagree with.

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   assignedDateToWrite,
+  postedToWrite,
   reviewerToWrite,
   paymentDateToWrite,
   userSetStatus,
@@ -122,4 +123,25 @@ describe('reviewerToWrite', () => {
   it('keeps a badge that is already on', () => {
     expect(reviewerToWrite({ is_reviewer: true }, 'contributor')).toBeNull();
   });
+});
+
+describe('postedToWrite', () => {
+  it('writes a found post into an empty column', () => {
+    expect(postedToWrite(null, '2026-12-01T10:00:00Z')).toBe(
+      '2026-12-01T10:00:00Z'
+    );
+  });
+
+  it('never overwrites a set value', () => {
+    expect(
+      postedToWrite('2026-11-30T00:00:00Z', '2026-12-01T10:00:00Z')
+    ).toBeNull();
+  });
+
+  it.each([null, undefined])(
+    'writes nothing when nothing was found (%s)',
+    (found) => {
+      expect(postedToWrite(null, found)).toBeNull();
+    }
+  );
 });
