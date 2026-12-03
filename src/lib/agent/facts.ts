@@ -249,6 +249,29 @@ export function reviewerAssigned(
   );
 }
 
+const BZ_POST_RES = [
+  /^#+\s*BugZero Checklist/im,
+  /^#+\s*No checklist (is )?needed/im,
+];
+const PRICE_POST_RES = [
+  /^#+\s*Price increase request/im,
+  // Older free-text asks, before the C+ process doc's template.
+  /(increase|bump|raise)\b.{0,40}\b(bounty|price|amount)|(bounty|price|amount)\b.{0,40}\b(increase|bump|raise)/i,
+];
+
+export function cplusPosts(
+  comments: { body: string; created_at: string; user: { login: string } }[],
+  username: string
+): { bz: string | null; price: string | null } {
+  const login = username.toLowerCase();
+  const own = comments
+    .filter((c) => c.user.login.toLowerCase() === login)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const first = (res: RegExp[]) =>
+    own.find((c) => res.some((re) => re.test(c.body)))?.created_at ?? null;
+  return { bz: first(BZ_POST_RES), price: first(PRICE_POST_RES) };
+}
+
 // The answer is stored once, so only decide on positive evidence. A model
 // "contributor" without the developer's own PR is usually "assigned, no PR
 // visible", which is also what a review looks like.

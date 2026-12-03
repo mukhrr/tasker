@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  cplusPosts,
   computeTaskFacts,
   paymentStatus,
   holdLifted,
@@ -663,5 +664,86 @@ describe('reviewer path', () => {
     expect(
       reviewerStatus({ ...base, authorMoved: true }, new Set(['assigned']))
     ).toBeNull();
+  });
+});
+
+describe('cplusPosts', () => {
+  const c = (
+    login: string,
+    body: string,
+    created_at = '2026-12-01T10:00:00Z'
+  ) => ({ user: { login }, body, created_at });
+
+  it('finds the BugZero checklist heading', () => {
+    expect(
+      cplusPosts([c('mukhrr', '# BugZero Checklist:\n- [x] ...')], 'mukhrr').bz
+    ).toBe('2026-12-01T10:00:00Z');
+  });
+
+  it('counts a no-checklist title in either wording', () => {
+    expect(
+      cplusPosts(
+        [c('mukhrr', '### No Checklist Needed\n\nPerformance issue')],
+        'mukhrr'
+      ).bz
+    ).not.toBeNull();
+    expect(
+      cplusPosts([c('mukhrr', '## No checklist is needed\nreason')], 'mukhrr')
+        .bz
+    ).not.toBeNull();
+  });
+
+  it('ignores someone else and matches the login case-insensitively', () => {
+    expect(
+      cplusPosts([c('Eskalifer1', '### No Checklist Needed')], 'mukhrr').bz
+    ).toBeNull();
+    expect(
+      cplusPosts([c('Mukhrr', '# BugZero Checklist:')], 'mukhrr').bz
+    ).not.toBeNull();
+  });
+
+  it('needs the heading at line start', () => {
+    expect(
+      cplusPosts(
+        [c('mukhrr', 'did you post the # BugZero Checklist yet?')],
+        'mukhrr'
+      ).bz
+    ).toBeNull();
+  });
+
+  it('finds the price increase template and free-text asks', () => {
+    expect(
+      cplusPosts(
+        [
+          c(
+            'mukhrr',
+            '<!-- template v1 -->\n## Price increase request\n### Mandatory'
+          ),
+        ],
+        'mukhrr'
+      ).price
+    ).not.toBeNull();
+    expect(
+      cplusPosts([c('mukhrr', 'Btw, can we increase bounty here?!')], 'mukhrr')
+        .price
+    ).not.toBeNull();
+  });
+
+  it('does not read a plain amount as a price ask', () => {
+    expect(
+      cplusPosts([c('mukhrr', 'well, original price was $250')], 'mukhrr')
+        .price
+    ).toBeNull();
+  });
+
+  it('returns the earliest match', () => {
+    const r = cplusPosts(
+      [
+        c('mukhrr', '# BugZero Checklist:', '2026-12-02T00:00:00Z'),
+        c('mukhrr', '# BugZero Checklist:', '2026-12-01T00:00:00Z'),
+      ],
+      'mukhrr'
+    );
+    expect(r.bz).toBe('2026-12-01T00:00:00Z');
   });
 });
