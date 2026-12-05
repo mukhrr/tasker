@@ -62,6 +62,8 @@ Notion-style inline-editable table. Cell components in `cells/` subfolder (statu
 
 Chrome extension (Manifest V3) for adding tasks and changing their status from GitHub issue/PR pages. Structure, build, and message protocol: `extension/CLAUDE.md`.
 
+This repo is public. Private features (the Slack claimer, proposal drafting and auto-posting, the Claude analyzer that records before/after videos) live in a separate private repo and must never be committed here, in the extension or the web app.
+
 ## Key Conventions
 
 - **UI primitives are Base UI** (`@base-ui/react`), NOT Radix. Use `render` prop for composition (e.g., `<PopoverTrigger render={<button />}>`), NOT `asChild`.
