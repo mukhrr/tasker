@@ -60,6 +60,8 @@ export class StatusWidget {
       this.container.style.flexShrink = '0';
       this.container.style.alignSelf = 'start';
       this.container.style.position = 'relative';
+      // Right end of the header row, so the right-anchored dropdown opens on screen.
+      this.container.style.marginLeft = 'auto';
     }
     this.shadow = this.container.attachShadow({ mode: 'closed' });
     this.root = document.createElement('div');

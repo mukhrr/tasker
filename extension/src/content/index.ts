@@ -3,6 +3,8 @@ import { StatusWidget } from './status-widget';
 
 let currentWidget: StatusWidget | null = null;
 let lastUrl = '';
+// GitHub's React PR page renders its header about 10s after navigation.
+const MOUNT_ATTEMPTS = 80;
 
 function findSidebar(): Element | null {
   return (
@@ -16,16 +18,23 @@ function findPrDescriptionRow(): Element | null {
   // The flex row containing the "Open" badge and merge info
   return (
     document.querySelector('[class*="PageHeader-Description"] .d-flex.flex-justify-between') ??
+    document.querySelector('[class*="PageHeader-Description"] > .d-flex.width-full') ??
     null
   );
 }
 
 /** Parse issue numbers referenced in the PR description body */
-function parseLinkedIssueNumbers(): number[] {
-  // Look for issue links in the first comment (PR description)
-  const descriptionBody =
+function findPrDescriptionBody(): Element | null {
+  // The React PR page (Dec 2026) has no .js-comment-body; its first .markdown-body is the description.
+  return (
     document.querySelector('.js-comment-body') ??
-    document.querySelector('[data-testid="issue-body"]');
+    document.querySelector('[data-testid="issue-body"]') ??
+    document.querySelector('.markdown-body')
+  );
+}
+
+function parseLinkedIssueNumbers(): number[] {
+  const descriptionBody = findPrDescriptionBody();
 
   if (!descriptionBody) return [];
 
@@ -65,8 +74,8 @@ function mountWidget() {
     if (parsed.type === 'pr') {
       // Mount in the description row for PRs (next to Open badge)
       const descRow = findPrDescriptionRow();
-      if (!descRow) {
-        if (attempts < 20) setTimeout(() => tryMount(attempts + 1), 250);
+      if (!descRow || !findPrDescriptionBody()) {
+        if (attempts < MOUNT_ATTEMPTS) setTimeout(() => tryMount(attempts + 1), 250);
         return;
       }
       const linkedIssues = parseLinkedIssueNumbers();
@@ -77,7 +86,7 @@ function mountWidget() {
       // Mount in sidebar for issues
       const sidebar = findSidebar();
       if (!sidebar) {
-        if (attempts < 20) setTimeout(() => tryMount(attempts + 1), 250);
+        if (attempts < MOUNT_ATTEMPTS) setTimeout(() => tryMount(attempts + 1), 250);
         return;
       }
       currentWidget = new StatusWidget(parsed.owner, parsed.repo, parsed.number, 'issue', []);
