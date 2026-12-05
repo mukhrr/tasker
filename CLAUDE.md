@@ -58,11 +58,9 @@ Notion-style inline-editable table. Cell components in `cells/` subfolder (statu
 
 `syncer/` (Railway, CLI-backend sync, see `syncer/README.md`). `Dockerfile.syncer` builds from the repo root because the worker imports `src/lib` via tsx.
 
-### Browser Extension
+### Browser Extension (`extension/`)
 
-The Chrome extension (Manifest V3, adds tasks and changes their status from GitHub issue/PR pages) lives in a separate private repo, not here: this repo is public. It reads and writes Supabase directly and POSTs the GitHub token to `/api/settings/github-token`, so keep those contracts stable. `extension/` is git-ignored in case that repo is cloned into it.
-
-Private features (claimers, watchers, auto-posting, anything tied to Slack or Telegram) go in that repo, never in this one.
+Chrome extension (Manifest V3) for adding tasks and changing their status from GitHub issue/PR pages. Structure, build, and message protocol: `extension/CLAUDE.md`.
 
 ## Key Conventions
 

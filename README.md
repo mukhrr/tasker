@@ -181,9 +181,18 @@ A status whose description says "manually" (Submit in ND) is never moved by the 
 
 ## Browser Extension
 
-The Chrome extension (Manifest V3), for changing a task's status from its GitHub issue or PR
-page, lives in a separate private repository. It talks to this app through Supabase and
-`POST /api/settings/github-token`.
+The `extension/` folder contains a Chrome extension (Manifest V3) for changing a task's status
+directly from its GitHub issue or PR page.
+
+### Extension Setup
+
+```bash
+cd extension
+npm install
+npm run build
+```
+
+Then load `extension/dist` as an unpacked extension in Chrome (`chrome://extensions` → Developer mode → Load unpacked).
 
 ## Project Structure
 
@@ -204,6 +213,15 @@ src/
 │   ├── github.ts           # GitHub API wrapper
 │   └── status.ts           # 12-status config and helpers
 └── types/                  # TypeScript interfaces
+
+extension/
+├── src/
+│   ├── background/         # Service worker (auth, task CRUD, batch updates)
+│   ├── content/            # Content script + StatusWidget (issue/PR modes)
+│   ├── popup/              # Extension popup (HTML/CSS/TS)
+│   └── shared/             # Types, messages, constants
+├── icons/                  # Extension icons (16, 48, 128)
+└── manifest.json           # Manifest V3 config
 ```
 
 ## License
