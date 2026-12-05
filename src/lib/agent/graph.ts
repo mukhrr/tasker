@@ -129,7 +129,7 @@ const GraphState = Annotation.Root({
 type State = typeof GraphState.State;
 
 // Anthropic API auth/quota failures plus the CLI backends' equivalents
-// (see syncer/analyzers.ts): all mean every remaining task would fail too.
+// (from the CLI worker's analyzers): all mean every remaining task would fail too.
 const FATAL_ERROR_RE =
   /\b401\b|authentication|invalid x-api-key|invalid_api_key|rate limit|^(claude|codex) (usage limit|not logged in)|Task write failed/i;
 

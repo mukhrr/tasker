@@ -8,7 +8,6 @@
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write .",
-    "syncer": "tsx syncer/index.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

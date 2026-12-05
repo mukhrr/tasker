@@ -40,7 +40,7 @@ function buildStatusTaxonomy(statuses: UserStatus[]): string {
 }
 
 // Shared response contract: embedded in the system prompt and handed to
-// Codex as --output-schema (syncer/analyzers.ts). Status keys are validated
+// Codex as --output-schema by the CLI worker. Status keys are validated
 // against the user's taxonomy in the runner, not here, so the schema stays static.
 export const TASK_UPDATE_SCHEMA = {
   type: 'object',

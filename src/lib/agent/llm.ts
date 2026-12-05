@@ -2,8 +2,8 @@ import { ChatAnthropic } from '@langchain/anthropic';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 
 // One analysis call: system prompt + user prompt in, raw model text out. The
-// API backend runs in the web app; the CLI backends live in syncer/analyzers.ts
-// because they spawn processes the Vercel runtime cannot.
+// API backend runs in the web app; the CLI backends live in the separate
+// worker because they spawn processes the Vercel runtime cannot.
 // schema is the JSON shape the answer must take; only backends that enforce
 // structured output (Codex's --output-schema) use it.
 export type Analyzer = (

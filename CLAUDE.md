@@ -38,7 +38,7 @@ Code guards in `facts.ts` then adjust the suggested status: `paymentStatus` (pro
 
 The runner writes the summary and fields at confidence ≥ 0.6. A status change at ≥ 0.75 is only recorded in `sync_logs.details.statusSuggestions` for the Last Sync card's Apply button, unless `SYNC_STATUS_MODE=apply`. `manual.ts` `userSetStatus` compares `status_changed_at` (not `updated_at`, which the DB trigger stamps after the sync's own write) with `last_synced_at`.
 
-The model call is an `Analyzer` (`llm.ts`: `(system, user, schema?) => Promise<string>`). Codex enforces `schema` via `--output-schema`, so each call passes its own shape (`TASK_UPDATE_SCHEMA`, `LEAD_SCHEMA`). `user_settings.ai_backend` picks it: `api` runs `anthropicAnalyzer` inside the web app; `claude_cli` / `codex_cli` cannot run on Vercel, so the routes insert a `queued` row in `sync_logs` and the Railway worker in `syncer/` claims it and runs `runSync` with a CLI analyzer (`syncer/analyzers.ts`). `lib/agent/backend.ts` has the shared gate (`syncReady`, `enqueueSync`).
+The model call is an `Analyzer` (`llm.ts`: `(system, user, schema?) => Promise<string>`). Codex enforces `schema` via `--output-schema`, so each call passes its own shape (`TASK_UPDATE_SCHEMA`, `LEAD_SCHEMA`). `user_settings.ai_backend` picks it: `api` runs `anthropicAnalyzer` inside the web app; `claude_cli` / `codex_cli` cannot run on Vercel, so the routes insert a `queued` row in `sync_logs` and a separate worker (not in this repo) claims it and runs `runSync` with a CLI analyzer; it imports `src/lib/agent` and `src/types` from this repo, so keep those runnable under plain Node (tsx). `lib/agent/backend.ts` has the shared gate (`syncReady`, `enqueueSync`).
 
 A `Decider` (`jev.ts`) optionally runs before the analyzer: a deterministic change gate (`gate.ts`), then Jev (TypeSafe's API when `TYPESAFE_API_KEY` is set, else Cloudflare Workers AI) for a material-change Noul and a status Choice built from the user's taxonomy (`questions.ts`). Date comparisons are precomputed in `facts.ts` because Jev cannot do them. `JEV_MODE` is `off` (default), `shadow` (records both answers in `sync_logs.details.jev`) or `on` (Jev decides and the gate skips). Any Jev failure falls back to the LLM path. Design: `docs/superpowers/specs/2026-09-22-jev-decision-tier-design.md`.
 
@@ -48,21 +48,17 @@ A full sync first adds open issues assigned to the developer in the last 14 days
 
 `tasks.is_reviewer` (the C+ badge) is null until decided. The sync fills it once, only on positive evidence (`facts.ts` `reviewerAssigned`, `decideRole`; `manual.ts` `reviewerToWrite`), and never changes a decided value, so the user's toggle wins.
 
-Auto-sync: `user_settings.auto_sync_enabled` + `sync_interval_hours`; a user is due when the latest `sync_logs.started_at` is older than the interval (`schedule.ts` `isSyncDue`). CLI users are scheduled by the syncer worker every tick; API-key users by `GET /api/cron/sync`, whose GitHub Actions schedule is paused (`.github/workflows/sync-cron.yml`). One sync per user in flight; the toolbar polls `sync_logs` for queued runs (`lib/sync-poll.ts`). Full write-up: README "How sync works".
+Auto-sync: `user_settings.auto_sync_enabled` + `sync_interval_hours`; a user is due when the latest `sync_logs.started_at` is older than the interval (`schedule.ts` `isSyncDue`). CLI users are scheduled by that worker every tick; API-key users by `GET /api/cron/sync`, whose GitHub Actions schedule is paused (`.github/workflows/sync-cron.yml`). One sync per user in flight; the toolbar polls `sync_logs` for queued runs (`lib/sync-poll.ts`). Full write-up: README "How sync works".
 
 ### Task Table (`components/task-table/`)
 
 Notion-style inline-editable table. Cell components in `cells/` subfolder (status-cell, url-cell, text-cell, date-cell, amount-cell, note-cell). Each cell handles its own edit mode. The table uses `useTasks` and `useCustomColumns` hooks for CRUD with optimistic updates and Supabase Realtime subscriptions.
 
-### Workers
-
-`syncer/` (Railway, CLI-backend sync, see `syncer/README.md`). `Dockerfile.syncer` builds from the repo root because the worker imports `src/lib` via tsx.
-
 ### Browser Extension (`extension/`)
 
 Chrome extension (Manifest V3) for adding tasks and changing their status from GitHub issue/PR pages. Structure, build, and message protocol: `extension/CLAUDE.md`.
 
-This repo is public. Private features (the Slack claimer, proposal drafting and auto-posting, the Claude analyzer that records before/after videos) live in a separate private repo and must never be committed here, in the extension or the web app.
+This repo is public. Private code, including the CLI worker, lives in a separate private repo and must never be committed or described here, in the extension or the web app.
 
 ## Key Conventions
 

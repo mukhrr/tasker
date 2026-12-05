@@ -16,7 +16,7 @@ Task tracking tool for open-source developers. Track proposals, assignments, PRs
 
 - **Framework:** Next.js 16 (App Router, Turbopack)
 - **Database & Auth:** Supabase (PostgreSQL, RLS, OAuth, Realtime)
-- **AI Agent:** LangGraph.js; Anthropic API via @langchain/anthropic, or `claude -p` / `codex exec` on the Railway syncer
+- **AI Agent:** LangGraph.js; Anthropic API via @langchain/anthropic, or `claude -p` / `codex exec` on a separate worker
 - **UI:** shadcn/ui (Base UI) + Tailwind CSS 4
 - **Language:** TypeScript 5, React 19
 
@@ -136,8 +136,8 @@ Each item there has a Mark as done button.
 | Backend        | Credential the user pastes               | Where the model runs                                             |
 | -------------- | ---------------------------------------- | ---------------------------------------------------------------- |
 | Claude API key | `sk-ant-…`                               | inside the web app (Vercel)                                      |
-| Claude CLI     | output of `claude setup-token`           | Railway `syncer/` worker, `claude -p`, their Claude subscription |
-| Codex CLI      | `~/.codex/auth.json` after `codex login` | Railway `syncer/` worker, `codex exec`, their ChatGPT plan       |
+| Claude CLI     | output of `claude setup-token`           | CLI worker, `claude -p`, their Claude subscription               |
+| Codex CLI      | `~/.codex/auth.json` after `codex login` | CLI worker, `codex exec`, their ChatGPT plan                     |
 
 Credentials are AES-256-GCM encrypted per user. Nothing is shared between users.
 
@@ -154,8 +154,8 @@ The toggle in Settings sets `user_settings.auto_sync_enabled` and `sync_interval
 A user is due when their latest `sync_logs.started_at` is older than the interval
 (`src/lib/agent/schedule.ts`). Who runs it depends on the backend:
 
-- **CLI users**: the `syncer/` worker checks every 15 s and inserts a `queued` row for each
-  due user, then processes it. Nothing else to configure; see `syncer/README.md`.
+- **CLI users**: the CLI worker (not in this repo) checks every 15 s and inserts a `queued`
+  row for each due user, then processes it.
 - **API-key users**: `GET /api/cron/sync` (bearer `CRON_SECRET`) runs every due user in one
   request. `.github/workflows/sync-cron.yml` calls it, but its hourly `schedule` is commented
   out because each tick spends the users' Anthropic credit; trigger it from the Actions tab
