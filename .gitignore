@@ -38,9 +38,8 @@ yarn-error.log*
 .mcp.json
 
 # extension
-extension/src/env.ts
-extension/dist/
-extension/node_modules/
+# the extension lives in a private repo; never commit it here
+/extension/
 
 # vercel
 .vercel
