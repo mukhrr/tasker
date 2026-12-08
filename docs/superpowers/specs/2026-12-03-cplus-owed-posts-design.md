@@ -41,8 +41,8 @@ timestamptz`. Null means not posted. New migration, applied through the Manageme
 - BZ: role is reviewer, `status === 'awaiting_payment'` (the sync sets it after a production deploy,
   `facts.ts` `paymentStatus`), `bz_posted_at` null.
 - Price: role is reviewer, `additional_bugs_fixed > 0`, `status === 'awaiting_payment'`, the 7-day
-  regression period has closed (`payment_date` is today or past; no date yet means not owed),
-  `price_comment_posted_at` null. The C+ process doc says to post only after regression closes.
+  owed from 2 days before `payment_date` (no date yet means not owed), `price_comment_posted_at`
+  null. Early so the request lands before the BZ pays (changed 2026-12-08, was on `payment_date`).
 
 Either owed makes the turn `me`, so the row also gets the existing blue tint.
 

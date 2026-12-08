@@ -15,8 +15,15 @@ export interface OwedPosts {
   price: boolean;
 }
 
-// The C+ process doc says to ask for more only after the 7-day regression
-// period, which ends on payment_date.
+export const PRICE_POST_LEAD_DAYS = 2;
+
+// Shown before payment_date so the request is in before the BZ pays.
+function priceOwedFrom(paymentDate: string): string {
+  const d = new Date(`${paymentDate.slice(0, 10)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - PRICE_POST_LEAD_DAYS);
+  return d.toISOString().slice(0, 10);
+}
+
 export function owedPosts(
   task: Pick<
     Task,
@@ -36,7 +43,7 @@ export function owedPosts(
       live &&
       task.additional_bugs_fixed > 0 &&
       task.payment_date !== null &&
-      task.payment_date.slice(0, 10) <= today &&
+      priceOwedFrom(task.payment_date) <= today &&
       !task.price_comment_posted_at,
   };
 }

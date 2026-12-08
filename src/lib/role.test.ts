@@ -100,14 +100,25 @@ describe('owedPosts', () => {
     );
   });
 
-  it('owes the price comment from the payment date, inclusive', () => {
+  it('owes the price comment from 2 days before the payment date', () => {
     const extra = { ...base, additional_bugs_fixed: 2 };
     expect(
-      owedPosts({ ...extra, payment_date: '2026-12-11' }, 'reviewer', today)
+      owedPosts({ ...extra, payment_date: '2026-12-13' }, 'reviewer', today)
         .price
     ).toBe(false);
     expect(
-      owedPosts({ ...extra, payment_date: '2026-12-10' }, 'reviewer', today)
+      owedPosts({ ...extra, payment_date: '2026-12-12' }, 'reviewer', today)
+        .price
+    ).toBe(true);
+    expect(
+      owedPosts(
+        { ...extra, payment_date: '2027-01-01' },
+        'reviewer',
+        '2026-12-30'
+      ).price
+    ).toBe(true);
+    expect(
+      owedPosts({ ...extra, payment_date: '2026-12-05' }, 'reviewer', today)
         .price
     ).toBe(true);
     expect(
