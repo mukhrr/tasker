@@ -7,6 +7,7 @@ import {
   assignedDateToWrite,
   paymentDateToWrite,
   postedToWrite,
+  regressionNoteToWrite,
   reviewerToWrite,
   userSetStatus,
 } from './manual';
@@ -414,6 +415,22 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
             ? `${currentTask.note}\n${moved}`
             : moved;
         }
+      }
+
+      if (!updateData.archived) {
+        const regressionNote = regressionNoteToWrite(
+          {
+            is_reviewer: isReviewer ?? currentTask.is_reviewer,
+            status:
+              (updateData.status as string | undefined) ?? currentTask.status,
+            payment_date:
+              (updateData.payment_date as string | undefined) ??
+              currentTask.payment_date,
+          },
+          (updateData.note as string | undefined) ?? currentTask.note,
+          update.linked_bugs
+        );
+        if (regressionNote) updateData.note = regressionNote;
       }
 
       const { error } = await supabase

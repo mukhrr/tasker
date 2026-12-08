@@ -51,3 +51,38 @@ export function reviewerToWrite(
   if (role === 'contributor') return false;
   return null;
 }
+
+const REGRESSION_NOTE_PREFIX = 'Regression post owed before payment';
+
+// The C+ process doc cuts pay for every reviewer of the offending PR when
+// nobody says on the issue, before the payment date, whether a linked bug
+// was a regression. Closed bugs count too: the post is owed either way.
+export function regressionNoteToWrite(
+  task: {
+    is_reviewer: boolean | null;
+    status: string;
+    payment_date: string | null;
+  },
+  note: string | null,
+  linkedBugs: { number: number }[] | undefined
+): string | null {
+  if (task.is_reviewer !== true || !linkedBugs?.length) return null;
+  if (task.status === 'paid' || task.status === 'wasted') return null;
+  const noted = new Set(
+    (note ?? '')
+      .split('\n')
+      .filter((line) => line.startsWith(REGRESSION_NOTE_PREFIX))
+      .flatMap((line) => [...line.matchAll(/#(\d+)/g)].map((m) => Number(m[1])))
+  );
+  const fresh = linkedBugs.map((b) => b.number).filter((n) => !noted.has(n));
+  if (!fresh.length) return null;
+  const when = task.payment_date
+    ? ` date ${task.payment_date.slice(0, 10)}`
+    : '';
+  const which =
+    fresh.length === 1
+      ? `#${fresh[0]} is a regression`
+      : `${fresh.map((n) => `#${n}`).join(', ')} are regressions`;
+  const line = `${REGRESSION_NOTE_PREFIX}${when}: say on the issue whether ${which} from this PR, with proof.`;
+  return note ? `${note}\n${line}` : line;
+}

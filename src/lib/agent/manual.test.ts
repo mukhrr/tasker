@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   assignedDateToWrite,
   postedToWrite,
+  regressionNoteToWrite,
   reviewerToWrite,
   paymentDateToWrite,
   userSetStatus,
@@ -144,4 +145,52 @@ describe('postedToWrite', () => {
       expect(postedToWrite(null, found)).toBeNull();
     }
   );
+});
+
+describe('regressionNoteToWrite', () => {
+  const bug = (number: number, state = 'open') => ({ number, state });
+  const base = {
+    is_reviewer: true,
+    status: 'awaiting_payment',
+    payment_date: '2026-12-15',
+  };
+
+  it('asks for a regression post on each linked bug, with the payment date', () => {
+    expect(
+      regressionNoteToWrite(base, null, [bug(101), bug(102, 'closed')])
+    ).toBe(
+      'Regression post owed before payment date 2026-12-15: say on the issue whether #101, #102 are regressions from this PR, with proof.'
+    );
+  });
+
+  it('appends to an existing note and skips bugs already noted', () => {
+    const note =
+      'my own note\nRegression post owed before payment date 2026-12-15: say on the issue whether #101 is a regression from this PR, with proof.';
+    expect(regressionNoteToWrite(base, note, [bug(101)])).toBeNull();
+    expect(regressionNoteToWrite(base, note, [bug(101), bug(103)])).toBe(
+      `${note}\nRegression post owed before payment date 2026-12-15: say on the issue whether #103 is a regression from this PR, with proof.`
+    );
+  });
+
+  it('works without a payment date', () => {
+    expect(
+      regressionNoteToWrite({ ...base, payment_date: null }, null, [bug(7)])
+    ).toBe(
+      'Regression post owed before payment: say on the issue whether #7 is a regression from this PR, with proof.'
+    );
+  });
+
+  it('writes nothing for contributors, paid or wasted tasks, or no bugs', () => {
+    expect(
+      regressionNoteToWrite({ ...base, is_reviewer: false }, null, [bug(1)])
+    ).toBeNull();
+    expect(
+      regressionNoteToWrite({ ...base, status: 'paid' }, null, [bug(1)])
+    ).toBeNull();
+    expect(
+      regressionNoteToWrite({ ...base, status: 'wasted' }, null, [bug(1)])
+    ).toBeNull();
+    expect(regressionNoteToWrite(base, null, [])).toBeNull();
+    expect(regressionNoteToWrite(base, null, undefined)).toBeNull();
+  });
 });
