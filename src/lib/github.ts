@@ -299,6 +299,28 @@ export async function searchAssignedIssues(
   return items;
 }
 
+// Two searches: review-requested stops matching once the user has reviewed.
+export async function searchReviewRequests(
+  username: string,
+  since: string,
+  token: string
+): Promise<SearchHit[]> {
+  const search = (qualifier: string) => {
+    const q = encodeURIComponent(
+      `is:pr is:open ${qualifier}:${username} -author:${username} updated:>=${since}`
+    );
+    return githubFetch<{ items: SearchHit[] }>(
+      `/search/issues?q=${q}&sort=updated&order=desc&per_page=50`,
+      token
+    );
+  };
+  const [requested, reviewed] = await Promise.all([
+    search('review-requested'),
+    search('reviewed-by'),
+  ]);
+  return [...requested.items, ...reviewed.items];
+}
+
 export async function fetchIssueTimeline(
   owner: string,
   repo: string,

@@ -84,6 +84,7 @@ export interface GitHubEvent {
   actor: GitHubUser;
   created_at: string;
   assignee?: GitHubUser;
+  requested_reviewer?: GitHubUser;
   label?: { name: string };
   rename?: { from: string; to: string };
 }

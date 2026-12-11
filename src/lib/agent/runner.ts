@@ -14,8 +14,10 @@ import {
 import { decrypt, decryptIfEncrypted } from '@/lib/encryption';
 import {
   fetchAllIssueEvents,
+  fetchIssue,
   parseIssueUrl,
   searchAssignedIssues,
+  searchReviewRequests,
 } from '@/lib/github';
 import { discoverAssigned, type DiscoveredTask } from './discover';
 import type { Task, UserStatus } from '@/types/database';
@@ -146,6 +148,20 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
       {
         search: (since) =>
           searchAssignedIssues(githubUsername, since, githubToken),
+        searchReviews: (since) =>
+          searchReviewRequests(githubUsername, since, githubToken),
+        assignees: async (owner, repo, number) =>
+          (await fetchIssue(owner, repo, number, githubToken)).assignees.map(
+            (a) => a.login
+          ),
+        relink: async (id, to) => {
+          const { error } = await supabase
+            .from('tasks')
+            .update(to)
+            .eq('id', id)
+            .eq('user_id', userId);
+          if (error) throw new Error(error.message);
+        },
         events: (owner, repo, number) =>
           fetchAllIssueEvents(owner, repo, number, githubToken),
         // Every row, archived and finished ones too, so a closed-out task
@@ -153,7 +169,9 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
         trackedRows: async () => {
           const { data, error } = await supabase
             .from('tasks')
-            .select('issue_url, repo_owner, repo_name, issue_number')
+            .select(
+              'id, issue_url, pr_url, repo_owner, repo_name, issue_number, archived, note'
+            )
             .eq('user_id', userId);
           if (error) throw new Error(error.message);
           return data ?? [];

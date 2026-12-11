@@ -1,4 +1,4 @@
-import { parseIssueUrl } from '@/lib/github';
+import { parseIssueUrl, parsePrCommentUrl, parsePrUrl } from '@/lib/github';
 import type { Task, TaskStatusGroup } from '@/types/database';
 import type { GitHubEvent } from '@/types/github';
 
@@ -9,6 +9,7 @@ export interface SearchHit {
   html_url: string;
   title: string;
   number: number;
+  body?: string | null;
   pull_request?: unknown;
 }
 
@@ -21,7 +22,8 @@ export interface DiscoveredTask {
 type TrackedRow = Pick<
   Task,
   'issue_url' | 'repo_owner' | 'repo_name' | 'issue_number'
->;
+> &
+  Partial<Pick<Task, 'id' | 'pr_url' | 'archived' | 'note'>>;
 
 export function searchCutoff(now: Date): string {
   return new Date(now.getTime() - WINDOW_MS).toISOString().slice(0, 10);
@@ -55,6 +57,39 @@ export function newHits(
   );
 }
 
+function prRef(url: string | null | undefined): string | null {
+  if (!url || parsePrCommentUrl(url)) return null;
+  const pr = parsePrUrl(url);
+  return pr ? `${pr.owner}/${pr.repo}/pull/${pr.number}`.toLowerCase() : null;
+}
+
+// A PR counts as tracked when it is a row's own link or the PR of an issue row.
+export function newReviewHits(
+  hits: SearchHit[],
+  existing: TrackedRow[],
+  alreadyAdded: string[] = []
+): SearchHit[] {
+  const tracked = new Set(
+    [...existing.flatMap((r) => [r.issue_url, r.pr_url]), ...alreadyAdded].map(
+      prRef
+    )
+  );
+  return hits.filter((h) => {
+    const ref = prRef(h.html_url);
+    if (!h.pull_request || !ref || tracked.has(ref)) return false;
+    tracked.add(ref);
+    return true;
+  });
+}
+
+function latestWithin(dates: string[], now: Date): string | null {
+  const latest = dates.sort().at(-1);
+  if (!latest) return null;
+  return now.getTime() - new Date(latest).getTime() <= WINDOW_MS
+    ? latest
+    : null;
+}
+
 // The latest assignment decides, not the first: someone unassigned months
 // ago and assigned again this week is a new task.
 export function recentAssignment(
@@ -63,18 +98,52 @@ export function recentAssignment(
   now: Date
 ): string | null {
   const login = username.toLowerCase();
-  const latest = events
-    .filter(
-      (e) =>
-        e.event === 'assigned' && e.assignee?.login?.toLowerCase() === login
-    )
-    .map((e) => e.created_at)
-    .sort()
-    .at(-1);
-  if (!latest) return null;
-  return now.getTime() - new Date(latest).getTime() <= WINDOW_MS
-    ? latest
-    : null;
+  return latestWithin(
+    events
+      .filter(
+        (e) =>
+          e.event === 'assigned' && e.assignee?.login?.toLowerCase() === login
+      )
+      .map((e) => e.created_at),
+    now
+  );
+}
+
+export function recentReviewRequest(
+  events: GitHubEvent[],
+  username: string,
+  now: Date
+): string | null {
+  const login = username.toLowerCase();
+  return latestWithin(
+    events
+      .filter(
+        (e) =>
+          e.event === 'review_requested' &&
+          e.requested_reviewer?.login?.toLowerCase() === login
+      )
+      .map((e) => e.created_at),
+    now
+  );
+}
+
+// Expensify pays a review of a PR without a payable issue on a new one,
+// titled "[Due for payment 2026-12-16] Payment issue for E/App PR#108585".
+export function paymentIssuePr(title: string): number | null {
+  const m = title.match(/Payment issue for \S+ PR\s*#(\d+)/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+const LINKED_ISSUES_MAX = 3;
+
+export function linkedIssueNumbers(
+  body: string | null | undefined,
+  owner: string,
+  repo: string
+): number[] {
+  const re = new RegExp(`github\\.com/${owner}/${repo}/issues/(\\d+)`, 'gi');
+  const numbers = [...(body ?? '').matchAll(re)].map((m) => parseInt(m[1], 10));
+  return [...new Set(numbers)].slice(0, LINKED_ISSUES_MAX);
 }
 
 export interface NewTask {
@@ -87,10 +156,25 @@ export interface NewTask {
   status_group: TaskStatusGroup;
   assigned_date: string;
   note: string;
+  is_reviewer?: boolean;
+}
+
+export interface Relink {
+  issue_url: string;
+  issue_title: string;
+  repo_owner: string;
+  repo_name: string;
+  issue_number: number;
+  pr_url: string;
+  note: string;
 }
 
 export interface DiscoveryDeps {
   search(since: string): Promise<SearchHit[]>;
+  // Open PRs by someone else where the user was asked for a review.
+  searchReviews(since: string): Promise<SearchHit[]>;
+  assignees(owner: string, repo: string, number: number): Promise<string[]>;
+  relink(taskId: string, to: Relink): Promise<void>;
   events(owner: string, repo: string, number: number): Promise<GitHubEvent[]>;
   trackedRows(): Promise<TrackedRow[]>;
   // Issue URLs that syncs since the given date inserted.
@@ -120,16 +204,15 @@ export async function discoverAssigned(
     };
   }
 
+  const since = searchCutoff(now);
+  let existing: TrackedRow[];
+  let offered: string[];
   let fresh: SearchHit[];
   try {
-    const since = searchCutoff(now);
     const hits = await deps.search(since);
-    if (hits.length === 0) return { discovered, errors };
-    fresh = newHits(
-      hits,
-      await deps.trackedRows(),
-      await deps.offeredUrls(since)
-    );
+    existing = await deps.trackedRows();
+    offered = await deps.offeredUrls(since);
+    fresh = newHits(hits, existing, offered);
   } catch (err) {
     return {
       discovered,
@@ -141,6 +224,35 @@ export async function discoverAssigned(
     const target = parseIssueUrl(hit.html_url);
     if (!target) continue;
     try {
+      const prNumber = paymentIssuePr(hit.title);
+      const reviewed = prNumber
+        ? `${target.owner}/${target.repo}/pull/${prNumber}`.toLowerCase()
+        : null;
+      const reviewRow = reviewed
+        ? existing.find(
+            (r) => r.id && !r.archived && prRef(r.issue_url) === reviewed
+          )
+        : undefined;
+      if (reviewRow?.id) {
+        const origin = `From PR review: ${reviewRow.issue_url}`;
+        await deps.relink(reviewRow.id, {
+          issue_url: hit.html_url,
+          issue_title: hit.title,
+          repo_owner: target.owner,
+          repo_name: target.repo,
+          issue_number: target.number,
+          pr_url: reviewRow.issue_url,
+          note: reviewRow.note ? `${reviewRow.note}\n${origin}` : origin,
+        });
+        reviewRow.pr_url = reviewRow.issue_url;
+        reviewRow.issue_url = hit.html_url;
+        discovered.push({
+          taskId: reviewRow.id,
+          issue_url: hit.html_url,
+          issue_title: hit.title,
+        });
+        continue;
+      }
       const events = await deps.events(
         target.owner,
         target.repo,
@@ -158,6 +270,66 @@ export async function discoverAssigned(
         status_group: assignedStatus.group_name,
         assigned_date: assignedAt,
         note: 'Added by sync',
+      });
+      discovered.push({
+        taskId,
+        issue_url: hit.html_url,
+        issue_title: hit.title,
+      });
+    } catch (err) {
+      errors.push(`Could not add ${hit.html_url}: ${message(err)}`);
+    }
+  }
+
+  let reviews: SearchHit[];
+  try {
+    reviews = newReviewHits(await deps.searchReviews(since), existing, offered);
+  } catch (err) {
+    errors.push(`Looking for review requests failed: ${message(err)}`);
+    return { discovered, errors };
+  }
+
+  const login = username.toLowerCase();
+  for (const hit of reviews) {
+    const target = parsePrUrl(hit.html_url);
+    if (!target) continue;
+    try {
+      const requestedAt = recentReviewRequest(
+        await deps.events(target.owner, target.repo, target.number),
+        username,
+        now
+      );
+      if (!requestedAt) continue;
+      // An issue the user is assigned to is its own row, and this PR
+      // becomes that row's pr_url.
+      let ownIssue = false;
+      for (const number of linkedIssueNumbers(
+        hit.body,
+        target.owner,
+        target.repo
+      )) {
+        const assignees = await deps.assignees(
+          target.owner,
+          target.repo,
+          number
+        );
+        if (assignees.some((a) => a.toLowerCase() === login)) {
+          ownIssue = true;
+          break;
+        }
+      }
+      if (ownIssue) continue;
+      const taskId = await deps.insert({
+        issue_url: hit.html_url,
+        issue_title: hit.title,
+        repo_owner: target.owner,
+        repo_name: target.repo,
+        issue_number: target.number,
+        status: assignedStatus.key,
+        status_group: assignedStatus.group_name,
+        assigned_date: requestedAt,
+        note: 'Added by sync: review requested',
+        is_reviewer: true,
       });
       discovered.push({
         taskId,
