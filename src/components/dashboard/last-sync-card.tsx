@@ -505,6 +505,31 @@ export function LastSyncCard() {
     toast.success(`Status set to ${statusByKey.get(status)?.label ?? status}`);
   };
 
+  // Restamps the current status as the user's own choice, so the next sync
+  // leaves it alone. Duplicate rows of an issue can hold different statuses,
+  // so the status itself is not written.
+  const rejectSuggestion = async (taskId: string) => {
+    const ids = rowsOfIssue(taskId);
+    const at = new Date().toISOString();
+    const { error } = await createClient()
+      .from('tasks')
+      .update({ status_changed_at: at })
+      .in('id', ids);
+    if (error) {
+      toast.error(`Could not reject the suggestion: ${error.message}`);
+      return;
+    }
+    setTasks((prev) => {
+      const next = { ...prev };
+      for (const id of ids) {
+        next[id] = { ...next[id], status_changed_at: at };
+      }
+      return next;
+    });
+    const kept = tasks[taskId].status;
+    toast.success(`Kept as ${statusByKey.get(kept)?.label ?? kept}`);
+  };
+
   const endedAt = log.completed_at ?? log.started_at;
   const durationMs = log.completed_at
     ? new Date(log.completed_at).getTime() - new Date(log.started_at).getTime()
@@ -699,7 +724,7 @@ export function LastSyncCard() {
         {(changes.length > 0 ||
           actions.length > 0 ||
           suggestions.length > 0) && (
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-2">
               <p className="text-xs font-medium tracking-wide text-muted-foreground">
                 Status changes
@@ -748,8 +773,16 @@ export function LastSyncCard() {
                           )}
                           <Button
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             className="ml-auto h-7 px-2 text-xs sm:ml-0"
+                            onClick={() => rejectSuggestion(s.taskId)}
+                          >
+                            Reject
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2 text-xs"
                             onClick={() => applySuggestion(s.taskId, s.to)}
                           >
                             Apply
