@@ -268,7 +268,7 @@ export function buildAnalysisPrompt(data: {
     prompt +=
       data.reviewTurn === 'me'
         ? `Whose move on the PR: **the developer's**. The PR author pushed or replied after the developer's last review or comment, or the developer has not reviewed yet. Trust this over your own reading of the timeline.\n`
-        : `Whose move on the PR: **the PR author's**. Nothing from the author since the developer's last review or comment. Trust this over your own reading of the timeline.\n`;
+        : `Whose move on the PR: **the PR author's**. The PR is still a draft, or nothing came from the author since the developer's last review or comment. Trust this over your own reading of the timeline.\n`;
   }
   if (data.wasManuallyEdited) {
     prompt += `User changed the status by hand since the last sync: **yes**\n`;

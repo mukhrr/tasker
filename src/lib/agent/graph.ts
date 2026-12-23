@@ -358,13 +358,16 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
             token
           ).catch(() => []),
         ]);
-        authorMoved = authorMovedSinceMyReview({
-          me: username,
-          author: prData.user.login,
-          reviews: reviews ?? [],
-          comments: prComments,
-          lastPushAt,
-        });
+        // A draft is not up for review yet, however active its author is.
+        authorMoved =
+          !prData.draft &&
+          authorMovedSinceMyReview({
+            me: username,
+            author: prData.user.login,
+            reviews: reviews ?? [],
+            comments: prComments,
+            lastPushAt,
+          });
         reviewTurn = authorMoved ? 'me' : 'author';
       }
       if (prParsed) {

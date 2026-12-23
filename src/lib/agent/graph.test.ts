@@ -9,6 +9,8 @@ const statuses = [
   { key: 'assigned', label: 'Assigned', group_name: 'todo' },
   { key: 'in_review', label: 'In review', group_name: 'in_progress' },
   { key: 'wasted', label: 'Wasted', group_name: 'complete' },
+  { key: 'review_due', group_name: 'in_progress', role: 'reviewer' },
+  { key: 'waiting_on_author', group_name: 'in_progress', role: 'reviewer' },
 ] as unknown as UserStatus[];
 
 const task = (over: Partial<Task> = {}) =>
@@ -45,10 +47,31 @@ const events = [
   },
 ];
 
-function stubGithub(prStatus: number) {
+const openPr = {
+  number: 2,
+  title: 'Fix',
+  state: 'open',
+  html_url: 'https://github.com/acme/private/pull/2',
+  user: { login: 'author' },
+  merged: false,
+  merged_at: null,
+  draft: false,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-02T00:00:00Z',
+  head: { sha: 'abc' },
+  mergeable: true,
+  mergeable_state: 'clean',
+};
+
+function stubGithub(prStatus: number, pr: object = {}) {
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('https://api.github.com', '').split('?')[0];
-    if (path.startsWith(PR)) return new Response('{}', { status: prStatus });
+    if (path === PR || (prStatus !== 200 && path.startsWith(PR))) {
+      return Response.json(pr, { status: prStatus });
+    }
+    if (path.includes('/commits/')) {
+      return Response.json({ commit: {}, check_runs: [], statuses: [] });
+    }
     if (path === ISSUE) return Response.json(issue);
     if (path === `${ISSUE}/events`) return Response.json(events);
     return Response.json([]);
@@ -122,5 +145,24 @@ describe('a linked PR the token cannot read', () => {
     const { updates, errors } = await sync(task());
     expect(updates).toEqual([]);
     expect(errors[0]).toContain('GitHub API error: 500');
+  });
+});
+
+describe('whose move a PR under review is', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const reviewing = task({ is_reviewer: true, status: 'waiting_on_author' });
+
+  it('is mine on a ready PR I have not reviewed', async () => {
+    stubGithub(200, openPr);
+    const { updates } = await sync(reviewing);
+    expect(updates[0].suggestedStatus).toBe('review_due');
+  });
+
+  it("stays the author's while the PR is a draft", async () => {
+    stubGithub(200, { ...openPr, draft: true });
+    const { updates, prompts } = await sync(reviewing);
+    expect(updates[0].suggestedStatus).toBe('waiting_on_author');
+    expect(prompts[0]).toContain("Whose move on the PR: **the PR author's**");
+    expect(prompts[0]).toContain('still a draft');
   });
 });
