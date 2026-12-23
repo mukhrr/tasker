@@ -247,6 +247,7 @@ export function buildAnalysisPrompt(data: {
   assignedToOther?: boolean;
   asReviewer?: boolean;
   reviewTurn?: 'me' | 'author';
+  prUnreadable?: boolean;
   facts?: TaskFacts;
 }): string {
   let prompt = '';
@@ -280,6 +281,9 @@ export function buildAnalysisPrompt(data: {
 
   if (data.existingPrUrl) {
     prompt += `Existing PR URL: ${data.existingPrUrl}\n`;
+  }
+  if (data.prUnreadable) {
+    prompt += `The existing PR could not be read (private repo or no access). Its state, author and reviews are unknown, which does not mean there is no PR. Judge from the issue and its comments, and keep the current status unless they clearly show a change.\n`;
   }
   if (data.existingAssignedDate) {
     prompt += `Existing assigned date: ${data.existingAssignedDate}\n`;

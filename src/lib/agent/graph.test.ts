@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSyncGraph, type TaskUpdate } from './graph';
+import type { Task, UserStatus } from '@/types/database';
+
+const ISSUE = '/repos/acme/app/issues/1';
+const PR = '/repos/acme/private/pulls/2';
+
+const statuses = [
+  { key: 'assigned', label: 'Assigned', group_name: 'todo' },
+  { key: 'in_review', label: 'In review', group_name: 'in_progress' },
+  { key: 'wasted', label: 'Wasted', group_name: 'complete' },
+] as unknown as UserStatus[];
+
+const task = (over: Partial<Task> = {}) =>
+  ({
+    id: 't1',
+    issue_url: 'https://github.com/acme/app/issues/1',
+    pr_url: 'https://github.com/acme/private/pull/2',
+    status: 'in_review',
+    is_reviewer: null,
+    last_synced_at: null,
+    status_changed_at: '2026-01-01T00:00:00Z',
+    ...over,
+  }) as Task;
+
+const issue = {
+  number: 1,
+  title: 'Bug',
+  state: 'open',
+  labels: [],
+  assignees: [{ login: 'someone' }],
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-02T00:00:00Z',
+  closed_at: null,
+  body: 'Broken',
+};
+
+// Help Wanted removed with someone else assigned is the lost-bounty signal.
+const events = [
+  {
+    event: 'unlabeled',
+    label: { name: 'Help Wanted' },
+    actor: { login: 'bot' },
+    created_at: '2026-01-02T00:00:00Z',
+  },
+];
+
+function stubGithub(prStatus: number) {
+  vi.stubGlobal('fetch', async (url: string) => {
+    const path = url.replace('https://api.github.com', '').split('?')[0];
+    if (path.startsWith(PR)) return new Response('{}', { status: prStatus });
+    if (path === ISSUE) return Response.json(issue);
+    if (path === `${ISSUE}/events`) return Response.json(events);
+    return Response.json([]);
+  });
+}
+
+async function sync(t: Task, answer: Record<string, unknown> = {}) {
+  const updates: TaskUpdate[] = [];
+  const prompts: string[] = [];
+  const result = await createSyncGraph().invoke({
+    tasks: [t],
+    githubToken: 'token',
+    analyze: async (_system: string, user: string) => {
+      prompts.push(user);
+      return JSON.stringify({
+        suggestedStatus: 'in_review',
+        confidence: 0.9,
+        summary: 'Waiting',
+        ...answer,
+      });
+    },
+    onUpdate: async (u: TaskUpdate) => {
+      updates.push(u);
+    },
+    onProgress: async () => {},
+    decide: null,
+    jevMode: 'off',
+    gateThreshold: 0.3,
+    onJev: () => {},
+    skipped: [],
+    githubUsername: 'dev',
+    userStatuses: statuses,
+    currentIndex: 0,
+    updates: [],
+    errors: [],
+  });
+  return { updates, prompts, errors: result.errors };
+}
+
+describe('a linked PR the token cannot read', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('syncs the task from its issue', async () => {
+    stubGithub(404);
+    const { updates, errors } = await sync(task());
+    expect(errors).toEqual([]);
+    expect(updates).toHaveLength(1);
+  });
+
+  it('tells the model the PR is unreadable, not missing', async () => {
+    stubGithub(404);
+    const { prompts } = await sync(task());
+    expect(prompts[0]).toContain('could not be read');
+    expect(prompts[0]).not.toContain('the developer has no PR');
+  });
+
+  it('leaves the role undecided, since the PR author is unknown', async () => {
+    stubGithub(404);
+    const { updates } = await sync(task(), { role: 'reviewer' });
+    expect(updates[0].role).toBeUndefined();
+  });
+
+  it('does not move a reviewed task back to assigned', async () => {
+    stubGithub(404);
+    const { updates } = await sync(task({ is_reviewer: true }));
+    expect(updates[0].suggestedStatus).toBe('in_review');
+  });
+
+  it('still reports other GitHub failures', async () => {
+    stubGithub(500);
+    const { updates, errors } = await sync(task());
+    expect(updates).toEqual([]);
+    expect(errors[0]).toContain('GitHub API error: 500');
+  });
+});

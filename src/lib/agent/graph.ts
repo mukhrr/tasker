@@ -168,6 +168,14 @@ const SIGNAL_EVENTS = new Set([
   'merged',
 ]);
 
+// GitHub answers 404 for a private repo the token has no access to.
+function nullIfNotFound(err: unknown): null {
+  if (err instanceof Error && /^GitHub API error: 404/.test(err.message)) {
+    return null;
+  }
+  throw err;
+}
+
 // Jev degrades on large states full of irrelevant detail, so it sees a
 // digest rather than the full prompt the LLM gets.
 function analysisSummary(
@@ -216,6 +224,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
     let prData = null;
     let reviews = null;
     let discoveredPrUrl: string | null = null;
+    let prUnreadable = false;
 
     if (parsed.isPr) {
       [prData, reviews] = await Promise.all([
@@ -227,10 +236,12 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       // PR already known
       const prParsed = parsePrUrl(task.pr_url);
       if (prParsed) {
-        [prData, reviews] = await Promise.all([
+        const known = await Promise.all([
           fetchPR(prParsed.owner, prParsed.repo, prParsed.number, token),
           fetchPRReviews(prParsed.owner, prParsed.repo, prParsed.number, token),
-        ]);
+        ]).catch(nullIfNotFound);
+        if (known) [prData, reviews] = known;
+        else prUnreadable = true;
       }
     } else if (username) {
       // A decided review never looks for the user's own PR; an undecided
@@ -456,7 +467,8 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       !issue.assignees.some(
         (a) => a.login.toLowerCase() === username.toLowerCase()
       ) &&
-      !prData;
+      !prData &&
+      !prUnreadable;
 
     const facts = computeTaskFacts(
       {
@@ -561,6 +573,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       assignedToOther: asReviewer ? false : assignedToOther,
       asReviewer,
       reviewTurn,
+      prUnreadable,
       developerNote: task.note?.trim() || undefined,
       facts,
       githubUsername: username,
@@ -687,15 +700,19 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
         assigned_date: result.assigned_date ?? assignedDate,
         payment_date: result.payment_date ?? undefined,
         amount: result.amount ?? undefined,
-        role: decideRole({
-          reviewerAssigned: reviewSignal,
-          // pr_url can be the PR the user reviewed, so only its author counts.
-          hasOwnPr:
-            prData || asReviewer
-              ? ownPr
-              : Boolean(result.pr_url ?? task.pr_url),
-          modelRole: typeof result.role === 'string' ? result.role : undefined,
-        }),
+        // The role is stored once, and an unreadable PR hides its author.
+        role: prUnreadable
+          ? undefined
+          : decideRole({
+              reviewerAssigned: reviewSignal,
+              // pr_url can be the PR the user reviewed, so only its author counts.
+              hasOwnPr:
+                prData || asReviewer
+                  ? ownPr
+                  : Boolean(result.pr_url ?? task.pr_url),
+              modelRole:
+                typeof result.role === 'string' ? result.role : undefined,
+            }),
         payment_moved_to:
           paymentMoveTarget(
             result.payment_moved_to,
@@ -736,7 +753,8 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
           jevChoice.probabilities?.[jevChoice.choice] ?? jevChoice.confidence;
       }
 
-      if (asReviewer && !terminal.has(task.status)) {
+      // reviewerStatus reads a null PR as "no PR yet" and would say assigned.
+      if (asReviewer && !prUnreadable && !terminal.has(task.status)) {
         const decided = reviewerStatus(
           {
             pr: prData,
