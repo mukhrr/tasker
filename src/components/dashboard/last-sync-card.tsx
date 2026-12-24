@@ -28,26 +28,23 @@ import { useDashboardData } from '@/components/dashboard-data-provider';
 import { getStatusColor } from '@/lib/status';
 import { waitForQueuedSync } from '@/lib/sync-poll';
 import { friendlySyncError } from '@/lib/sync-errors';
+import { dashboardLeads, type LinkedIssue } from '@/lib/dashboard-leads';
 import type { AiBackend, SyncLog, UserStatus } from '@/types/database';
 import type { DiscoveredTask } from '@/lib/agent/discover';
-
-interface LinkedBug {
-  number: number;
-  title: string;
-  url: string;
-  state: string;
-}
 
 interface SyncUpdate {
   taskId: string;
   suggestedStatus: string;
   confidence: number;
   summary: string;
-  linked_bugs?: LinkedBug[];
+  linked_bugs?: (LinkedIssue & { regression?: boolean })[];
+  leads?: LinkedIssue[];
 }
 
 const openBugsOf = (u: SyncUpdate) =>
-  (u.linked_bugs ?? []).filter((b) => b.state === 'open');
+  (u.linked_bugs ?? []).filter(
+    (b) => b.state === 'open' && b.regression !== false
+  );
 
 interface StatusChange {
   taskId: string;
@@ -390,6 +387,7 @@ export function LastSyncCard() {
     (log.details?.statusChanges as StatusChange[] | undefined) ?? [];
   const discovered =
     (log.details?.discovered as DiscoveredTask[] | undefined) ?? [];
+  const leads = dashboardLeads(updates, tasks);
   const progress = log.details?.progress as
     | { done: number; total: number }
     | undefined;
@@ -699,25 +697,67 @@ export function LastSyncCard() {
           </div>
         )}
 
-        {discovered.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground">
-              New tasks, assigned to you on GitHub
-            </p>
-            {discovered.map((d) => (
-              <div
-                key={d.taskId}
-                className="group flex min-w-0 items-center gap-1.5 border-b border-border py-2 last:border-b-0"
-              >
-                <Link
-                  href={`/tasks/${d.taskId}`}
-                  className="min-w-0 truncate text-sm hover:underline"
-                >
-                  {d.issue_title || shortRef(d.issue_url)}
-                </Link>
-                <GitHubLink url={d.issue_url} />
+        {(discovered.length > 0 || leads.length > 0) && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {discovered.length > 0 && (
+              <div className="flex min-w-0 flex-col gap-2">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground">
+                  New tasks, assigned to you on GitHub
+                </p>
+                {discovered.map((d) => (
+                  <div
+                    key={d.taskId}
+                    className="group flex min-w-0 items-center gap-1.5 border-b border-border py-2 last:border-b-0"
+                  >
+                    <Link
+                      href={`/tasks/${d.taskId}`}
+                      className="min-w-0 truncate text-sm hover:underline"
+                    >
+                      {d.issue_title || shortRef(d.issue_url)}
+                    </Link>
+                    <GitHubLink url={d.issue_url} />
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
+            {leads.length > 0 && (
+              <div className="flex min-w-0 flex-col gap-2 lg:col-start-2">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground">
+                  Leads, open issues linked to your merged PRs
+                </p>
+                {leads.map((l) => {
+                  const pr = l.prUrl?.match(/\/pull\/(\d+)/)?.[1];
+                  return (
+                    <div
+                      key={l.url}
+                      className="flex min-w-0 items-center gap-2 border-b border-border py-2 last:border-b-0"
+                    >
+                      <a
+                        href={l.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-w-0 truncate text-sm hover:underline"
+                      >
+                        <span className="font-mono text-chart-1">
+                          #{l.number}
+                        </span>{' '}
+                        {l.title}
+                      </a>
+                      {l.prUrl && pr && (
+                        <a
+                          href={l.prUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                        >
+                          PR #{pr}
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

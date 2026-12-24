@@ -38,6 +38,9 @@ const RELINK_CONFIDENCE = 0.75;
 const LOST_STATUS = 'wasted';
 // Every release links its PRs from a checklist issue; none of those is a lead.
 const NOISE_ISSUE_RE = /deploy checklist/i;
+// Linked to the PR, but nothing left to pick up: payment and CI housekeeping.
+const NOT_A_LEAD_RE =
+  /payment issue for|\[due for payment|investigate workflow job/i;
 const ISSUE_LINK_RE = /github\.com\/([^/\s]+)\/([^/\s]+)\/issues\/(\d+)/g;
 
 interface TimelineIssue {
@@ -169,15 +172,38 @@ export function linkedBugsAfterMerge(
   );
 }
 
-// True when an issue's body or comments attribute the bug to this PR:
-// MelvinBot's "Causing PR: #N", QA's regression-testing field linking it, or
-// "caused by / introduced in / regression from" followed by it. "Fixed by" and
-// "being fixed in" name a fix, not a cause.
-export function blamesPr(texts: string[], prNumber: number): boolean {
-  const ref = `(?:#|/pull/)${prNumber}\\b`;
+// The leads worth showing the developer. One assigned to them is already a task.
+export function openLeads(
+  linked: LeadCandidate[],
+  username: string
+): LeadCandidate[] {
+  const me = username.toLowerCase();
+  return linked.filter(
+    (c) =>
+      c.state === 'open' &&
+      !NOT_A_LEAD_RE.test(c.title) &&
+      !c.assignees.some((a) => a.toLowerCase() === me)
+  );
+}
+
+const prRef = (prNumber: number) => `(?:#|/pull/)${prNumber}\\b`;
+
+// QA fills this field with the PR it was testing, so on its own it says where
+// the bug was found, not what caused it.
+function foundTestingPr(texts: string[], prNumber: number): boolean {
+  const re = new RegExp(
+    `caught during regression testing[^\\n]*${prRef(prNumber)}`,
+    'i'
+  );
+  return texts.some((t) => re.test(t));
+}
+
+// MelvinBot's "Causing PR: #N", or "caused by / introduced in / regression
+// from" followed by it. "Fixed by" and "being fixed in" name a fix, not a cause.
+function namedAsCause(texts: string[], prNumber: number): boolean {
+  const ref = prRef(prNumber);
   const patterns = [
     new RegExp(`causing pr\\W{0,6}\\[?[^\\s\\]]*${ref}`, 'i'),
-    new RegExp(`caught during regression testing[^\\n]*${ref}`, 'i'),
     new RegExp(
       `\\b(?:caused|introduced|broken|broke|regressed)\\s+(?:by|in|from|with)\\s+(?:\\S+\\s+){0,3}?\\S*${ref}`,
       'i'
@@ -188,4 +214,36 @@ export function blamesPr(texts: string[], prNumber: number): boolean {
     ),
   ];
   return texts.some((t) => patterns.some((re) => re.test(t)));
+}
+
+// True when an issue's body or comments tie the bug to this PR.
+export function blamesPr(texts: string[], prNumber: number): boolean {
+  return foundTestingPr(texts, prNumber) || namedAsCause(texts, prNumber);
+}
+
+const DEPLOY_BLOCKER_RE = /deploy ?blocker/i;
+
+// The label comes off once the blocker is handled, so its history decides.
+export function wasDeployBlocker(
+  labels: { name: string }[],
+  events: { event: string; label?: { name: string } }[]
+): boolean {
+  return (
+    labels.some((l) => DEPLOY_BLOCKER_RE.test(l.name)) ||
+    events.some(
+      (e) =>
+        e.event === 'labeled' && DEPLOY_BLOCKER_RE.test(e.label?.name ?? '')
+    )
+  );
+}
+
+// A blocker that only mentions the PR is null: usually triage ruling it out.
+export function linkedIssueKind(
+  texts: string[],
+  prNumber: number,
+  deployBlocker: boolean
+): 'regression' | 'lead' | null {
+  if (namedAsCause(texts, prNumber)) return 'regression';
+  if (!deployBlocker) return 'lead';
+  return foundTestingPr(texts, prNumber) ? 'regression' : null;
 }

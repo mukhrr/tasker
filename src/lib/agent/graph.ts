@@ -14,6 +14,9 @@ import {
   leadUpdate,
   parseLeadResult,
   linkedBugsAfterMerge,
+  linkedIssueKind,
+  openLeads,
+  wasDeployBlocker,
   blamesPr,
   type LeadCandidate,
 } from './lead';
@@ -88,8 +91,17 @@ export interface TaskUpdate {
   issue_url?: string;
   // The issue payment was moved to: the task is archived and that one tracked.
   payment_moved_to?: string;
-  // Issues opened after the PR merged that link it (QA bugs, regressions).
-  linked_bugs?: { number: number; title: string; url: string; state: string }[];
+  // Issues opened after the PR merged that blame it. `regression` is false for
+  // one QA only found while testing the PR (lead.ts linkedIssueKind).
+  linked_bugs?: {
+    number: number;
+    title: string;
+    url: string;
+    state: string;
+    regression: boolean;
+  }[];
+  // Open issues that link the merged PR without being its regression.
+  leads?: { number: number; title: string; url: string; state: string }[];
 }
 
 export interface JevObservation {
@@ -147,6 +159,7 @@ function isBot(user: { login: string; type?: string }): boolean {
 const EVENT_WINDOW = 30;
 const LEAD_REPLY_WINDOW = 20;
 const LEAD_CANDIDATE_CAP = 5;
+const LINKED_ISSUE_CAP = 10;
 const TIMELINE_PAGE_CAP = 5;
 const FEEDBACK_WINDOW = 8;
 // The seeded reviewer statuses the sync decides itself; any other reviewer
@@ -383,7 +396,8 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       }
     }
 
-    let linkedBugs: LeadCandidate[] | null = null;
+    let linkedBugs: (LeadCandidate & { regression: boolean })[] | null = null;
+    let leads: LeadCandidate[] | null = null;
     if (prData?.merged && prData.merged_at && (ownPr || asReviewer)) {
       const prParsed = parsePrUrl(prData.html_url);
       if (prParsed) {
@@ -398,10 +412,10 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
             timeline,
             prData.merged_at,
             number
-          ).slice(0, LEAD_CANDIDATE_CAP);
-          const blamed = await Promise.all(
+          ).slice(0, LINKED_ISSUE_CAP);
+          const read = await Promise.all(
             candidates.map(async (c) => {
-              const [bug, bugComments] = await Promise.all([
+              const answers = await Promise.all([
                 fetchIssue(prParsed.owner, prParsed.repo, c.number, token),
                 fetchIssueComments(
                   prParsed.owner,
@@ -409,15 +423,35 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
                   c.number,
                   token
                 ),
-              ]).catch(() => [null, []] as const);
-              const texts = [
-                bug?.body ?? '',
-                ...bugComments.map((x) => x.body),
-              ];
-              return blamesPr(texts, prParsed.number) ? c : null;
+                fetchIssueEvents(
+                  prParsed.owner,
+                  prParsed.repo,
+                  c.number,
+                  token
+                ),
+              ]).catch(() => null);
+              if (!answers) return null;
+              const [bug, bugComments, bugEvents] = answers;
+              const texts = [bug.body ?? '', ...bugComments.map((x) => x.body)];
+              return {
+                issue: c,
+                blames: blamesPr(texts, prParsed.number),
+                kind: linkedIssueKind(
+                  texts,
+                  prParsed.number,
+                  wasDeployBlocker(bug.labels, bugEvents)
+                ),
+              };
             })
           );
-          linkedBugs = blamed.filter((c): c is LeadCandidate => c !== null);
+          const known = read.filter((r) => r !== null);
+          linkedBugs = known
+            .filter((r) => r.blames)
+            .map((r) => ({ ...r.issue, regression: r.kind === 'regression' }));
+          leads = openLeads(
+            known.filter((r) => r.kind === 'lead').map((r) => r.issue),
+            username
+          );
         }
       }
     }
@@ -493,7 +527,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
           ? myReview === 'APPROVED'
           : approvedByReviewer(humanReviews, username);
     facts.open_linked_bugs = linkedBugs
-      ? linkedBugs.filter((b) => b.state === 'open').length
+      ? linkedBugs.filter((b) => b.regression && b.state === 'open').length
       : null;
 
     const deterministicChanged = hasChangedSince({
@@ -569,6 +603,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
 
     // Build analysis prompt with all context. Compact JSON: the model reads it
     // fine and it is roughly a third fewer tokens than pretty-printed.
+    const regressions = linkedBugs?.filter((b) => b.regression);
     const analysisData = {
       currentStatus: task.status,
       isFirstSync,
@@ -616,9 +651,9 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
             }))
           )
         : undefined,
-      linkedBugs: linkedBugs?.length
+      linkedBugs: regressions?.length
         ? JSON.stringify(
-            linkedBugs.map((b) => ({
+            regressions.map((b) => ({
               number: b.number,
               title: b.title,
               state: b.state,
@@ -815,6 +850,15 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
           title: b.title,
           url: b.url,
           state: b.state,
+          regression: b.regression,
+        }));
+      }
+      if (leads) {
+        update.leads = leads.map((l) => ({
+          number: l.number,
+          title: l.title,
+          url: l.url,
+          state: l.state,
         }));
       }
       update.suggestedStatus = keepPending(

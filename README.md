@@ -103,9 +103,10 @@ What the model sees beyond the issue:
 
 - **Reviewer feedback on the developer's open PR**: PR comments, inline review comments and COMMENTED
   reviews from humans since the last push or reply. C+ reviewers here rarely use "Request changes".
-- **Bugs that blame the merged PR**: issues opened after the merge that link the PR _and_ attribute
-  the bug to it (MelvinBot's "Causing PR", QA's regression-testing field, "caused by / introduced
-  in / regression from"). A mention alone does not count.
+- **Regressions of the merged PR**: issues opened after the merge that name it as the cause (MelvinBot's
+  "Causing PR", "caused by / introduced in / regression from"), or that were labelled a deploy blocker
+  and link it in QA's regression-testing field. That field without the label only says where QA found
+  the bug, so the issue is a lead. A deploy blocker that only mentions the PR is neither.
 - **The task's note**, as the developer's own context ("waiting for other PR" keeps a lead alive).
 
 Rules enforced in code after the model answers (`src/lib/agent/facts.ts`):
@@ -116,7 +117,7 @@ Rules enforced in code after the model answers (`src/lib/agent/facts.ts`):
 | HOLD              | stays `hold` until a comment lifts it or HOLD leaves the title                           |
 | Pending group     | `awaiting_payment` / `submit` never go back to To-do or In Progress, except `regression` |
 | Approved          | needs a human reviewer's latest decisive review to be APPROVED                           |
-| Regression        | suggested while a bug that blames the merged PR is open                                  |
+| Regression        | suggested while a regression of the merged PR is open                                    |
 | NewDot            | "Approved: @dev due $X via NewDot" counts as paid                                        |
 
 Two task shapes get special handling:
@@ -130,6 +131,8 @@ Two task shapes get special handling:
 The **Last Sync card** lists status changes and suggestions, one per issue, each with Apply and links to the issue and PR.
 It also has **Needs your action**: Changes Required, Regression with its blamed bugs, and payments past their due date.
 Each item there has a Mark as done button.
+**Leads** lists open issues opened after your PR merged that link it but are not its regression. Deploy blockers,
+issues that are already tasks, and payment or CI housekeeping issues are left out.
 
 ### Backends (Settings → AI Configuration)
 

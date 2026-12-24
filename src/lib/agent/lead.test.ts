@@ -5,6 +5,9 @@ import {
   leadUpdate,
   parseLeadResult,
   linkedBugsAfterMerge,
+  linkedIssueKind,
+  openLeads,
+  wasDeployBlocker,
   blamesPr,
   type LeadCandidate,
 } from './lead';
@@ -265,6 +268,96 @@ describe('linkedBugsAfterMerge', () => {
         ],
         merged,
         83782
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('linkedIssueKind', () => {
+  const qaField =
+    '**If this was caught during regression testing, add the test name, ID and link from BrowserStack:** https://github.com/Expensify/App/pull/110697';
+
+  it('is a lead when QA only found the bug while testing the PR (#111162)', () => {
+    expect(linkedIssueKind([qaField], 110697, false)).toBe('lead');
+  });
+
+  it('is a regression when that bug was a deploy blocker', () => {
+    expect(linkedIssueKind([qaField], 110697, true)).toBe('regression');
+  });
+
+  it('is a regression when the PR is named as the cause, blocker or not', () => {
+    const texts = ['**Causing PR**: #110697'];
+    expect(linkedIssueKind(texts, 110697, false)).toBe('regression');
+    expect(linkedIssueKind(texts, 110697, true)).toBe('regression');
+  });
+
+  it('is neither when a deploy blocker only mentions the PR (#102619)', () => {
+    const texts = ['**Ruled out:** #102409, #102505 (Search page only)'];
+    expect(linkedIssueKind(texts, 102505, true)).toBeNull();
+    expect(linkedIssueKind(texts, 102505, false)).toBe('lead');
+  });
+});
+
+describe('wasDeployBlocker', () => {
+  const ev = (event: string, name: string) => ({ event, label: { name } });
+
+  it('remembers a label that was removed since', () => {
+    expect(
+      wasDeployBlocker(
+        [{ name: 'Bug' }],
+        [
+          ev('labeled', 'DeployBlockerCash'),
+          ev('unlabeled', 'DeployBlockerCash'),
+        ]
+      )
+    ).toBe(true);
+  });
+
+  it('is false for ordinary labels', () => {
+    expect(
+      wasDeployBlocker([{ name: 'Daily' }], [ev('labeled', 'External')])
+    ).toBe(false);
+  });
+});
+
+describe('openLeads', () => {
+  const issue = (over: Partial<LeadCandidate>): LeadCandidate => ({
+    url: 'https://github.com/Expensify/App/issues/111047',
+    number: 111047,
+    title: 'Chat - Attachment flickers after sending',
+    state: 'open',
+    assignees: [],
+    created_at: '2026-12-23T00:00:00Z',
+    ...over,
+  });
+
+  it('keeps an open issue, assigned to someone else or nobody', () => {
+    const list = [
+      issue({}),
+      issue({ number: 111162, assignees: ['nkdengineer'] }),
+    ];
+    expect(openLeads(list, 'mukhrr')).toEqual(list);
+  });
+
+  it('drops closed issues and ones already assigned to the developer', () => {
+    expect(
+      openLeads(
+        [issue({ state: 'closed' }), issue({ assignees: ['Mukhrr'] })],
+        'mukhrr'
+      )
+    ).toEqual([]);
+  });
+
+  it('drops payment and CI housekeeping issues', () => {
+    const titles = [
+      'Payment issue for E/App PR#99159',
+      '[Due for payment 2026-12-29] Accounting - settings link opens not here',
+      'Investigate workflow job failing on main: lint / Oxlint check',
+    ];
+    expect(
+      openLeads(
+        titles.map((title) => issue({ title })),
+        'mukhrr'
       )
     ).toEqual([]);
   });
