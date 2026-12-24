@@ -36,6 +36,15 @@ describe('dashboardLeads', () => {
     expect(leads.map((l) => l.number)).toEqual([111047]);
   });
 
+  it('drops leads the user marked as done', () => {
+    const leads = dashboardLeads(
+      [{ taskId: 'a', leads: [issue(111162), issue(111047)] }],
+      tasks,
+      [issue(111162).url]
+    );
+    expect(leads.map((l) => l.number)).toEqual([111047]);
+  });
+
   it('is empty for a run logged before leads existed', () => {
     expect(dashboardLeads([{ taskId: 'a' }], tasks)).toEqual([]);
   });

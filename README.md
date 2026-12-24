@@ -132,7 +132,8 @@ The **Last Sync card** lists status changes and suggestions, one per issue, each
 It also has **Needs your action**: Changes Required, Regression with its blamed bugs, and payments past their due date.
 Each item there has a Mark as done button.
 **Leads** lists open issues opened after your PR merged that link it but are not its regression. Deploy blockers,
-issues that are already tasks, and payment or CI housekeeping issues are left out.
+issues that are already tasks, and payment or CI housekeeping issues are left out. Marking a lead as done hides
+it for good (`dismissed_leads`).
 
 ### Backends (Settings → AI Configuration)
 

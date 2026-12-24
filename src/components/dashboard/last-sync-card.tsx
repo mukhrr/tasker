@@ -188,10 +188,12 @@ interface LastSyncSnapshot {
   log: SyncLog | null;
   settings: SyncSettings | null;
   tasks: Record<string, TaskRef>;
+  dismissedLeads: string[];
 }
 
 export function LastSyncCard() {
   const {
+    userId,
     statuses: { statuses },
     snapshots,
   } = useDashboardData();
@@ -206,6 +208,9 @@ export function LastSyncCard() {
   );
   const [tasks, setTasks] = useState<Record<string, TaskRef>>(
     seed?.tasks ?? {}
+  );
+  const [dismissedLeads, setDismissedLeads] = useState<string[]>(
+    seed?.dismissedLeads ?? []
   );
   const [loaded, setLoaded] = useState(!!seed);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -260,14 +265,20 @@ export function LastSyncCard() {
       ...new Set([...updates, ...changes, ...suggested].map((u) => u.taskId)),
     ];
     let nextTasks: Record<string, TaskRef> = {};
+    let nextDismissed: string[] = [];
     if (ids.length) {
       const supabase = createClient();
-      const { data } = await supabase
-        .from('tasks')
-        .select(
-          'id, issue_title, issue_url, pr_url, amount, status, archived, payment_date, status_changed_at, is_reviewer'
-        )
-        .in('id', ids);
+      const [{ data }, { data: dismissed }] = await Promise.all([
+        supabase
+          .from('tasks')
+          .select(
+            'id, issue_title, issue_url, pr_url, amount, status, archived, payment_date, status_changed_at, is_reviewer'
+          )
+          .in('id', ids),
+        supabase.from('dismissed_leads').select('issue_url'),
+      ]);
+      nextDismissed = (dismissed ?? []).map((d) => d.issue_url as string);
+      setDismissedLeads(nextDismissed);
       nextTasks = Object.fromEntries(
         ((data as TaskRef[]) ?? []).map((t) => [t.id, t])
       );
@@ -277,6 +288,7 @@ export function LastSyncCard() {
       log: nextLog,
       settings: nextSettings,
       tasks: nextTasks,
+      dismissedLeads: nextDismissed,
     } satisfies LastSyncSnapshot;
     setLoaded(true);
   }, [snapshots]);
@@ -387,7 +399,7 @@ export function LastSyncCard() {
     (log.details?.statusChanges as StatusChange[] | undefined) ?? [];
   const discovered =
     (log.details?.discovered as DiscoveredTask[] | undefined) ?? [];
-  const leads = dashboardLeads(updates, tasks);
+  const leads = dashboardLeads(updates, tasks, dismissedLeads);
   const progress = log.details?.progress as
     | { done: number; total: number }
     | undefined;
@@ -475,6 +487,37 @@ export function LastSyncCard() {
     if (!next || !statusByKey.has(next)) return;
     setDoneIds((prev) => new Set([...prev, ...rowsOfIssue(taskId)]));
     await applySuggestion(taskId, next);
+  };
+
+  const restoreLead = async (url: string) => {
+    const { error } = await createClient()
+      .from('dismissed_leads')
+      .delete()
+      .eq('user_id', userId)
+      .eq('issue_url', url);
+    if (error) {
+      toast.error(`Could not restore the lead: ${error.message}`);
+      return;
+    }
+    setDismissedLeads((prev) => prev.filter((u) => u !== url));
+  };
+
+  const dismissLead = async (url: string) => {
+    setDismissedLeads((prev) => [...prev, url]);
+    const { error } = await createClient()
+      .from('dismissed_leads')
+      .upsert(
+        { user_id: userId, issue_url: url },
+        { onConflict: 'user_id,issue_url', ignoreDuplicates: true }
+      );
+    if (error) {
+      setDismissedLeads((prev) => prev.filter((u) => u !== url));
+      toast.error(`Could not hide the lead: ${error.message}`);
+      return;
+    }
+    toast.success('Lead hidden', {
+      action: { label: 'Undo', onClick: () => restoreLead(url) },
+    });
   };
 
   const applySuggestion = async (taskId: string, status: string) => {
@@ -753,6 +796,15 @@ export function LastSyncCard() {
                           PR #{pr}
                         </a>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => dismissLead(l.url)}
+                        title="Done: hide this lead"
+                        aria-label={`Mark lead #${l.number} as done`}
+                        className={`${l.prUrl && pr ? '' : 'ml-auto '}-my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground`}
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
                     </div>
                   );
                 })}

@@ -12,12 +12,18 @@ export interface DashboardLead extends LinkedIssue {
 const issuePath = (url: string) =>
   url.match(/github\.com\/([^/]+\/[^/]+\/issues\/\d+)/)?.[1].toLowerCase();
 
-// Leads across the run's tasks, minus issues that are already tasks.
+// Leads across the run's tasks, minus issues that are already tasks or that
+// the user marked as done.
 export function dashboardLeads(
   updates: { taskId: string; leads?: LinkedIssue[] }[],
-  tasks: Record<string, { issue_url: string; pr_url: string | null }>
+  tasks: Record<string, { issue_url: string; pr_url: string | null }>,
+  dismissedUrls: string[] = []
 ): DashboardLead[] {
-  const seen = new Set(Object.values(tasks).map((t) => issuePath(t.issue_url)));
+  const seen = new Set(
+    [...Object.values(tasks).map((t) => t.issue_url), ...dismissedUrls].map(
+      issuePath
+    )
+  );
   const out: DashboardLead[] = [];
   for (const u of updates) {
     for (const issue of u.leads ?? []) {
