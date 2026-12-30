@@ -3,7 +3,7 @@ import type { Task, UserStatus } from '@/types/database';
 import {
   COLOR_NAMES,
   STATUS_COLORS,
-  countActiveTasks,
+  countActiveIssues,
   getAttentionScore,
   getStaleRowBg,
   getStatusTotals,
@@ -101,12 +101,15 @@ describe('tab counts and totals', () => {
   ] as UserStatus[];
   const task = (
     status: string,
-    over: Partial<Pick<Task, 'amount' | 'archived' | 'status_group'>> = {}
+    over: Partial<
+      Pick<Task, 'amount' | 'archived' | 'status_group' | 'issue_url'>
+    > = {}
   ) => ({
     status,
     amount: 100,
     archived: false,
     status_group: 'todo' as const,
+    issue_url: 'https://github.com/o/r/issues/1',
     ...over,
   });
 
@@ -144,9 +147,9 @@ describe('tab counts and totals', () => {
     expect(getTabTotal(tasks, statuses, 'archived')).toBe(1250);
   });
 
-  it('counts in-progress tasks and the to-do ones that need work', () => {
+  it('counts in-progress issues and the to-do ones that need work', () => {
     expect(
-      countActiveTasks(
+      countActiveIssues(
         [
           task('merged'),
           task('assigned'),
@@ -163,9 +166,23 @@ describe('tab counts and totals', () => {
     ).toBe(4);
   });
 
+  it('leaves PR and PR-comment rows out of the active issues', () => {
+    const pr = 'https://github.com/o/r/pull/2';
+    expect(
+      countActiveIssues(
+        [
+          task('merged'),
+          task('merged', { issue_url: pr }),
+          task('assigned', { issue_url: `${pr}#issuecomment-3` }),
+        ],
+        statuses
+      )
+    ).toBe(1);
+  });
+
   it('uses the stored group until the taxonomy has loaded', () => {
     expect(
-      countActiveTasks([task('merged', { status_group: 'in_progress' })], [])
+      countActiveIssues([task('merged', { status_group: 'in_progress' })], [])
     ).toBe(1);
   });
 });

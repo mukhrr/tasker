@@ -1,4 +1,5 @@
 import type { Task, TaskStatusGroup, UserStatus } from '@/types/database';
+import { parseIssueUrl } from '@/lib/github';
 
 export interface StatusColorConfig {
   dot: string;
@@ -321,13 +322,16 @@ const ACTIVE_TODO_STATUSES = new Set([
   'changes_required',
 ]);
 
-/** In-progress tasks plus the to-do ones already waiting on the user's work. */
-export function countActiveTasks(
-  tasks: Pick<Task, 'status' | 'status_group' | 'archived'>[],
+/**
+ * In-progress issues plus the to-do ones already waiting on the user's work.
+ * Rows that link to a PR or a PR comment are not issues.
+ */
+export function countActiveIssues(
+  tasks: Pick<Task, 'status' | 'status_group' | 'archived' | 'issue_url'>[],
   statuses: UserStatus[]
 ): number {
   return tasks.filter((t) => {
-    if (t.archived) return false;
+    if (t.archived || !parseIssueUrl(t.issue_url)) return false;
     const group =
       getStatusByKey(statuses, t.status)?.group_name ?? t.status_group;
     return (
