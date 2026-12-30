@@ -1,4 +1,4 @@
-import type { TaskStatusGroup, UserStatus } from '@/types/database';
+import type { Task, TaskStatusGroup, UserStatus } from '@/types/database';
 
 export interface StatusColorConfig {
   dot: string;
@@ -269,6 +269,72 @@ export function getStatusTotals(
       totals.push({ key, label: key, color: 'gray', amount });
   }
   return totals.filter((t) => t.amount !== 0);
+}
+
+export type TaskTab = 'all' | TaskStatusGroup | 'archived';
+
+/** Tasks under each table tab, before search and filters. */
+export function getTabCounts(
+  tasks: Pick<Task, 'status' | 'archived'>[],
+  statuses: UserStatus[]
+): Record<TaskTab, number> {
+  const counts: Record<TaskTab, number> = {
+    all: 0,
+    todo: 0,
+    in_progress: 0,
+    pending: 0,
+    complete: 0,
+    archived: 0,
+  };
+  for (const t of tasks) {
+    if (t.archived) {
+      counts.archived += 1;
+      continue;
+    }
+    counts.all += 1;
+    counts[getStatusGroup(statuses, t.status)] += 1;
+  }
+  return counts;
+}
+
+/**
+ * Sum shown under the table. The All tab leaves completed tasks out, so it
+ * reads as money still to come.
+ */
+export function getTabTotal(
+  tasks: Pick<Task, 'status' | 'amount'>[],
+  statuses: UserStatus[],
+  tab: string
+): number {
+  return tasks.reduce(
+    (sum, t) =>
+      tab === 'all' && getStatusGroup(statuses, t.status) === 'complete'
+        ? sum
+        : sum + (t.amount ?? 0),
+    0
+  );
+}
+
+const ACTIVE_TODO_STATUSES = new Set([
+  'assigned',
+  'review_due',
+  'changes_required',
+]);
+
+/** In-progress tasks plus the to-do ones already waiting on the user's work. */
+export function countActiveTasks(
+  tasks: Pick<Task, 'status' | 'status_group' | 'archived'>[],
+  statuses: UserStatus[]
+): number {
+  return tasks.filter((t) => {
+    if (t.archived) return false;
+    const group =
+      getStatusByKey(statuses, t.status)?.group_name ?? t.status_group;
+    return (
+      group === 'in_progress' ||
+      (group === 'todo' && ACTIVE_TODO_STATUSES.has(t.status))
+    );
+  }).length;
 }
 
 export function getStatusesByGroup(

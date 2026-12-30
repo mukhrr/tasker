@@ -4,7 +4,12 @@ import { useState, useMemo, useCallback, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useDashboardData } from '@/components/dashboard-data-provider';
 import { waitForQueuedSync } from '@/lib/sync-poll';
-import { getAttentionScore, getStatusGroup, getStaleDays } from '@/lib/status';
+import {
+  getAttentionScore,
+  getStatusGroup,
+  getStaleDays,
+  getTabCounts,
+} from '@/lib/status';
 import { taskRole, turnOf } from '@/lib/role';
 import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
@@ -183,6 +188,11 @@ export function useTaskTable() {
     }
     return counts;
   }, [tasksCrud.tasks]);
+
+  const tabCounts = useMemo(
+    () => getTabCounts(roleTasks, statusesCrud.statuses),
+    [roleTasks, statusesCrud.statuses]
+  );
 
   const yourTurnActive = role === 'reviewer' && yourTurnOnly;
 
@@ -602,6 +612,7 @@ export function useTaskTable() {
     // Filters
     activeTab,
     setActiveTab,
+    tabCounts,
     search,
     setSearch,
     filters,

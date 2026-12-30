@@ -34,6 +34,7 @@ import {
   getStatusColor,
   getStatusesByGroup,
   STATUS_GROUP_LABELS,
+  type TaskTab,
 } from '@/lib/status';
 
 function timeAgo(date: string): string {
@@ -61,6 +62,7 @@ export function Toolbar({
   onYourTurnOnlyChange,
   activeTab,
   onTabChange,
+  tabCounts,
   search,
   onSearchChange,
   onSync,
@@ -85,6 +87,7 @@ export function Toolbar({
   onYourTurnOnlyChange: (on: boolean) => void;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  tabCounts: Record<TaskTab, number>;
   search: string;
   onSearchChange: (search: string) => void;
   onSync: () => void;
@@ -139,7 +142,7 @@ export function Toolbar({
     return { time: new Date().toISOString(), failed: false };
   }, [lastSyncResult, syncStatus]);
 
-  const tabs: { value: string; label: string }[] = [
+  const tabs: { value: TaskTab; label: string }[] = [
     { value: 'all', label: 'All' },
     { value: 'todo', label: 'To-do' },
     { value: 'in_progress', label: 'In Progress' },
@@ -218,14 +221,18 @@ export function Toolbar({
           },
         ]}
       />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4">
         {/* Left: Tabs + Search */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Tabs value={activeTab} onValueChange={onTabChange}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <Tabs
+            value={activeTab}
+            onValueChange={onTabChange}
+            className="max-w-full overflow-x-auto [scrollbar-width:none]"
+          >
             <TabsList>
               {tabs.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value}>
-                  {tab.label}
+                  {tab.label} <RoleCount value={tabCounts[tab.value]} />
                 </TabsTrigger>
               ))}
             </TabsList>

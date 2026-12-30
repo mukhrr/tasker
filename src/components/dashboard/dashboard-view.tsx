@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { taskRole } from '@/lib/role';
+import { countActiveTasks } from '@/lib/status';
 import { useRoleParam } from '@/hooks/use-role-param';
 import {
   RoleCount,
@@ -69,6 +70,10 @@ export function DashboardView() {
       payoutTime: assignedToPaid(roleTasks),
     };
   }, [roleTasks, statuses]);
+  const activeCount = useMemo(
+    () => countActiveTasks(roleTasks, statuses),
+    [roleTasks, statuses]
+  );
   const isAll = role === 'all';
 
   const roleSwitch = (
@@ -161,10 +166,10 @@ export function DashboardView() {
         <StatCard
           title="Pending"
           value={`$${stats.pendingAmount.toLocaleString()}`}
-          description={`${stats.activeCount} active tasks`}
+          description={`${stats.pendingCount} tasks`}
           reviewerShare={share(stats.reviewerPending)}
         />
-        <StatCard title="Active Tasks" value={String(stats.activeCount)} />
+        <StatCard title="Active Tasks" value={String(activeCount)} />
         <StatCard
           title="Last Month Earned"
           value={`$${stats.lastMonthEarned.toLocaleString()}`}

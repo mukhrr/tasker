@@ -58,6 +58,7 @@ describe('computeDashboardStats reviewer split', () => {
   it('keeps reviewer money inside the totals', () => {
     expect(stats.totalEarned).toBe(435);
     expect(stats.pendingAmount).toBe(575);
+    expect(stats.pendingCount).toBe(2);
   });
 
   it('reports the reviewer part of earned and pending', () => {

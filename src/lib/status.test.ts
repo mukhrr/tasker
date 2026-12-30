@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { UserStatus } from '@/types/database';
+import type { Task, UserStatus } from '@/types/database';
 import {
   COLOR_NAMES,
   STATUS_COLORS,
+  countActiveTasks,
   getAttentionScore,
   getStaleRowBg,
   getStatusTotals,
+  getTabCounts,
+  getTabTotal,
   isPaymentOverdue,
   getReviewerTotal,
 } from './status';
@@ -83,6 +86,87 @@ describe('getStatusTotals', () => {
     expect(totals).toEqual([
       { key: 'gone', label: 'gone', color: 'gray', amount: 50 },
     ]);
+  });
+});
+
+describe('tab counts and totals', () => {
+  const statuses = [
+    { key: 'assigned', group_name: 'todo' },
+    { key: 'review_due', group_name: 'todo' },
+    { key: 'changes_required', group_name: 'todo' },
+    { key: 'hold', group_name: 'todo' },
+    { key: 'merged', group_name: 'in_progress' },
+    { key: 'submit', group_name: 'pending' },
+    { key: 'paid', group_name: 'complete' },
+  ] as UserStatus[];
+  const task = (
+    status: string,
+    over: Partial<Pick<Task, 'amount' | 'archived' | 'status_group'>> = {}
+  ) => ({
+    status,
+    amount: 100,
+    archived: false,
+    status_group: 'todo' as const,
+    ...over,
+  });
+
+  it('counts each tab, with archived tasks only under Archived', () => {
+    expect(
+      getTabCounts(
+        [
+          task('assigned'),
+          task('merged'),
+          task('merged', { archived: true }),
+          task('submit'),
+          task('paid'),
+          task('paid'),
+        ],
+        statuses
+      )
+    ).toEqual({
+      all: 5,
+      todo: 1,
+      in_progress: 1,
+      pending: 1,
+      complete: 2,
+      archived: 1,
+    });
+  });
+
+  it('leaves paid tasks out of the All total only', () => {
+    const tasks = [
+      task('submit', { amount: 250 }),
+      task('merged', { amount: null }),
+      task('paid', { amount: 1000 }),
+    ];
+    expect(getTabTotal(tasks, statuses, 'all')).toBe(250);
+    expect(getTabTotal([tasks[2]], statuses, 'complete')).toBe(1000);
+    expect(getTabTotal(tasks, statuses, 'archived')).toBe(1250);
+  });
+
+  it('counts in-progress tasks and the to-do ones that need work', () => {
+    expect(
+      countActiveTasks(
+        [
+          task('merged'),
+          task('assigned'),
+          task('review_due'),
+          task('changes_required'),
+          task('hold'),
+          task('submit'),
+          task('paid'),
+          task('merged', { archived: true }),
+          task('assigned', { archived: true }),
+        ],
+        statuses
+      )
+    ).toBe(4);
+  });
+
+  it('uses the stored group until the taxonomy has loaded', () => {
+    expect(
+      countActiveTasks([task('merged', { status_group: 'in_progress' })], [])
+    ).toBe(1);
   });
 });
 

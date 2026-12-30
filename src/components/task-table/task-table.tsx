@@ -9,7 +9,7 @@ import { ColumnHeader } from './column-header';
 import { TaskRow } from './task-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTaskTable } from './use-task-table';
-import { getStatusColor, getStatusTotals } from '@/lib/status';
+import { getStatusColor, getStatusTotals, getTabTotal } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import type { ColumnKey } from './column-config';
 
@@ -57,9 +57,10 @@ export function TaskTable() {
       />
     </th>
   );
-  const totalAmount = ctx.filteredTasks.reduce(
-    (sum, task) => sum + (task.amount ?? 0),
-    0
+  const totalAmount = getTabTotal(
+    ctx.filteredTasks,
+    ctx.statuses,
+    ctx.activeTab
   );
   const statusTotals = getStatusTotals(ctx.filteredTasks, ctx.statuses);
   const isReviewerTab = ctx.role === 'reviewer';
@@ -74,6 +75,7 @@ export function TaskTable() {
         onYourTurnOnlyChange={ctx.setYourTurnOnly}
         activeTab={ctx.activeTab}
         onTabChange={ctx.setActiveTab}
+        tabCounts={ctx.tabCounts}
         search={ctx.search}
         onSearchChange={ctx.setSearch}
         onSync={ctx.handleSync}

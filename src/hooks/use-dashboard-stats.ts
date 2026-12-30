@@ -10,7 +10,8 @@ export interface DashboardStats {
   reviewerEarned: number;
   reviewerPending: number;
   lastMonthReviewerEarned: number;
-  activeCount: number;
+  /** Tasks behind pendingAmount */
+  pendingCount: number;
   completedCount: number;
   /** Amount earned in the previous calendar month */
   lastMonthEarned: number;
@@ -62,13 +63,13 @@ export function computeDashboardStats(
   const completeTasks = tasks.filter((t) => t.status_group === 'complete');
   const inProgressTasks = tasks.filter((t) => t.status_group === 'in_progress');
   const pendingTasks = tasks.filter((t) => t.status_group === 'pending');
-  const activeTasks = [...inProgressTasks, ...pendingTasks];
+  const unpaidTasks = [...inProgressTasks, ...pendingTasks];
 
   const totalEarned = sumAmount(completeTasks);
-  const pendingAmount = sumAmount(activeTasks);
+  const pendingAmount = sumAmount(unpaidTasks);
   const reviewerEarned = sumAmount(reviews(completeTasks));
-  const reviewerPending = sumAmount(reviews(activeTasks));
-  const activeCount = activeTasks.length;
+  const reviewerPending = sumAmount(reviews(unpaidTasks));
+  const pendingCount = unpaidTasks.length;
   const completedCount = completeTasks.length;
 
   // Earnings over time — last 12 months
@@ -117,7 +118,7 @@ export function computeDashboardStats(
     reviewerEarned,
     reviewerPending,
     lastMonthReviewerEarned,
-    activeCount,
+    pendingCount,
     completedCount,
     lastMonthEarned,
     lastMonthCompletedCount,
