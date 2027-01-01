@@ -571,6 +571,26 @@ export function normalizeUrl(url: string): string {
   }
 }
 
+/**
+ * "#123", for places where the repo is clear. A link to another repo than
+ * `besideUrl` keeps its repo name, since the number alone would mislead.
+ */
+export function shortRef(url: string, besideUrl?: string): string {
+  const ref = parseIssueUrl(url) ?? parsePrUrl(url);
+  if (!ref) return url;
+  const home = besideUrl
+    ? (parseIssueUrl(besideUrl) ?? parsePrUrl(besideUrl))
+    : null;
+  const elsewhere =
+    home !== null &&
+    `${home.owner}/${home.repo}`.toLowerCase() !==
+      `${ref.owner}/${ref.repo}`.toLowerCase();
+  const comment = /#(issuecomment-|discussion_r)\d+/.test(url)
+    ? ' (comment)'
+    : '';
+  return `${elsewhere ? ref.repo : ''}#${ref.number}${comment}`;
+}
+
 export function shortenGitHubUrl(url: string): string {
   const issueMatch = url.match(/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)/);
   if (issueMatch) {

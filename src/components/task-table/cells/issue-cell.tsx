@@ -3,8 +3,36 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { HighlightText } from '../highlight-text';
-import { shortenGitHubUrl, normalizeUrl } from '@/lib/github';
+import { shortenGitHubUrl, shortRef, normalizeUrl } from '@/lib/github';
+import { cn } from '@/lib/utils';
 import { ExternalLink, Pencil } from 'lucide-react';
+
+/** The issue number as a link; the full repo name is in the tooltip. */
+export function IssueNumber({
+  url,
+  highlight,
+  className,
+}: {
+  url: string;
+  highlight?: string;
+  className?: string;
+}) {
+  return (
+    <a
+      href={normalizeUrl(url)}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={shortenGitHubUrl(url)}
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        'text-xs text-muted-foreground hover:text-foreground hover:underline',
+        className
+      )}
+    >
+      <HighlightText text={shortRef(url)} query={highlight ?? ''} />
+    </a>
+  );
+}
 
 export function IssueCell({
   issueUrl,
@@ -29,8 +57,6 @@ export function IssueCell({
     const trimmed = draft.trim();
     onChange(trimmed || null);
   };
-
-  const issueNumber = shortenGitHubUrl(issueUrl).match(/#\d+/)?.[0];
 
   const TRUNCATE_LENGTH = 80;
   const titleText = issueTitle || shortenGitHubUrl(issueUrl);
@@ -59,7 +85,7 @@ export function IssueCell({
           placeholder="Issue title"
         />
         <div className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-          {shortenGitHubUrl(issueUrl)}
+          {shortRef(issueUrl)}
         </div>
       </div>
     );
@@ -76,10 +102,12 @@ export function IssueCell({
           className={`cursor-pointer text-sm text-foreground hover:text-primary ${compact ? '' : 'font-medium'}`}
         >
           <HighlightText text={displayTitle} query={highlight ?? ''} />
-          {compact && issueNumber && (
-            <span className="ml-1.5 text-xs text-muted-foreground">
-              <HighlightText text={issueNumber} query={highlight ?? ''} />
-            </span>
+          {compact && issueTitle && (
+            <IssueNumber
+              url={issueUrl}
+              highlight={highlight}
+              className="ml-1.5"
+            />
           )}
         </span>
         <a
@@ -113,11 +141,8 @@ export function IssueCell({
         </button>
       )}
       {issueTitle && !compact && (
-        <div className="mt-0.5 truncate text-xs text-muted-foreground">
-          <HighlightText
-            text={shortenGitHubUrl(issueUrl)}
-            query={highlight ?? ''}
-          />
+        <div className="mt-0.5 leading-4">
+          <IssueNumber url={issueUrl} highlight={highlight} />
         </div>
       )}
     </div>

@@ -10,7 +10,7 @@ import {
 } from '@/lib/status';
 import type { UserStatus } from '@/types/database';
 import { PrCell } from './cells/pr-cell';
-import { IssueCell } from './cells/issue-cell';
+import { IssueCell, IssueNumber } from './cells/issue-cell';
 import { StatusCell } from './cells/status-cell';
 import { DateCell } from './cells/date-cell';
 import { AmountCell } from './cells/amount-cell';
@@ -148,11 +148,8 @@ export function TaskRow({
           />
         </a>
         {task.issue_title && (
-          <div className="mt-0.5 truncate text-xs text-muted-foreground">
-            <HighlightText
-              text={shortenGitHubUrl(task.issue_url)}
-              query={search}
-            />
+          <div className="mt-0.5 leading-4">
+            <IssueNumber url={task.issue_url} highlight={search} />
           </div>
         )}
       </div>

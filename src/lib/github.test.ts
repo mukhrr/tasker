@@ -3,6 +3,7 @@ import {
   fetchAllIssueEvents,
   parseTaskUrl,
   searchAssignedIssues,
+  shortRef,
 } from './github';
 
 const respond = (body: unknown) =>
@@ -77,5 +78,31 @@ describe('parseTaskUrl', () => {
         'https://github.com/Expensify/App/pull/104756#issuecomment-123'
       )
     ).toBeNull();
+  });
+});
+
+describe('shortRef', () => {
+  const issue = 'https://github.com/Expensify/App/issues/111391';
+
+  it('is the bare number for an issue and its PR', () => {
+    expect(shortRef(issue)).toBe('#111391');
+    expect(
+      shortRef('https://github.com/expensify/app/pull/111175/files', issue)
+    ).toBe('#111175');
+  });
+
+  it('names the repo when the PR lives in another one', () => {
+    expect(
+      shortRef('https://github.com/Expensify/react-native-onyx/pull/912', issue)
+    ).toBe('react-native-onyx#912');
+  });
+
+  it('marks a comment link', () => {
+    expect(shortRef(`${issue}#issuecomment-5`)).toBe('#111391 (comment)');
+  });
+
+  it('reads a markdown link and leaves anything else as is', () => {
+    expect(shortRef(`[${issue}](${issue})`)).toBe('#111391');
+    expect(shortRef('https://example.com/a')).toBe('https://example.com/a');
   });
 });

@@ -14,7 +14,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import { parsePrUrl, normalizeUrl, shortenGitHubUrl } from '@/lib/github';
+import {
+  parsePrUrl,
+  normalizeUrl,
+  shortenGitHubUrl,
+  shortRef,
+} from '@/lib/github';
 import { addPr, prList, removePr } from '@/lib/prs';
 import { cn } from '@/lib/utils';
 import type { Task, TaskPr } from '@/types/database';
@@ -64,6 +69,7 @@ function PrLink({
       href={normalizeUrl(url)}
       target="_blank"
       rel="noopener noreferrer"
+      title={shortenGitHubUrl(url)}
       className={cn(
         'truncate text-sm hover:underline',
         muted ? 'text-muted-foreground' : 'text-blue-600 dark:text-blue-400'
@@ -81,7 +87,7 @@ export function PrCell({
   emptyLabel = '—',
   readOnly = false,
 }: {
-  task: Pick<Task, 'pr_url' | 'prs' | 'issue_number'>;
+  task: Pick<Task, 'pr_url' | 'prs' | 'issue_number' | 'issue_url'>;
   onChange?: (updates: Pick<Task, 'pr_url' | 'prs'>) => void;
   highlight?: string;
   emptyLabel?: string;
@@ -138,7 +144,7 @@ export function PrCell({
           <StateIcon state={current.state} />
           <PrLink url={current.url} muted={readOnly}>
             <HighlightText
-              text={shortenGitHubUrl(current.url)}
+              text={shortRef(current.url, task.issue_url)}
               query={highlight}
             />
           </PrLink>
@@ -179,9 +185,7 @@ export function PrCell({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2.5">
                       <PrLink url={pr.url}>
-                        {pr.title
-                          ? `#${parsePrUrl(pr.url)?.number}`
-                          : shortenGitHubUrl(pr.url)}
+                        {shortRef(pr.url, task.issue_url)}
                       </PrLink>
                       {pr.state && (
                         <span className={cn('text-xs', STATES[pr.state].color)}>
