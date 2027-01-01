@@ -10,6 +10,7 @@ import {
   getStaleDays,
   getTabCounts,
 } from '@/lib/status';
+import { prList } from '@/lib/prs';
 import { taskRole, turnOf } from '@/lib/role';
 import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
@@ -249,7 +250,7 @@ export function useTaskTable() {
         [
           t.issue_url,
           t.issue_title,
-          t.pr_url,
+          ...prList(t).map((p) => p.url),
           t.note,
           t.repo_owner,
           t.repo_name,

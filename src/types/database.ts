@@ -21,12 +21,24 @@ export type StatusRole = 'both' | 'contributor' | 'reviewer';
 
 export type CustomFieldType = 'text' | 'date' | 'number' | 'url' | 'select';
 
+export interface TaskPr {
+  url: string;
+  // Null until the sync has read the PR.
+  title: string | null;
+  state: 'open' | 'merged' | 'closed' | null;
+  created_at: string | null;
+  // Taken off the list by the user; kept so the sync does not add it back.
+  removed?: boolean;
+}
+
 export interface Task {
   id: string;
   user_id: string;
   issue_url: string;
   issue_title: string | null;
+  // The current PR, the one the sync reads. `prs` lists every PR of the issue.
   pr_url: string | null;
+  prs: TaskPr[];
   status: TaskStatus;
   additional_bugs_fixed: number;
   status_group: TaskStatusGroup;

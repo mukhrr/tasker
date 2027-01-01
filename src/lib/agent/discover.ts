@@ -30,7 +30,9 @@ type TrackedRow = Pick<
   Task,
   'issue_url' | 'repo_owner' | 'repo_name' | 'issue_number'
 > &
-  Partial<Pick<Task, 'id' | 'pr_url' | 'archived' | 'note'>>;
+  Partial<Pick<Task, 'id' | 'pr_url' | 'archived' | 'note'>> & {
+    prs?: { url: string }[] | null;
+  };
 
 export function searchCutoff(now: Date): string {
   return new Date(now.getTime() - WINDOW_MS).toISOString().slice(0, 10);
@@ -65,9 +67,14 @@ export function newReviewHits(
   alreadyAdded: string[] = []
 ): SearchHit[] {
   const tracked = new Set(
-    [...existing.flatMap((r) => [r.issue_url, r.pr_url]), ...alreadyAdded].map(
-      prRef
-    )
+    [
+      ...existing.flatMap((r) => [
+        r.issue_url,
+        r.pr_url,
+        ...(r.prs ?? []).map((p) => p.url),
+      ]),
+      ...alreadyAdded,
+    ].map(prRef)
   );
   return hits.filter((h) => {
     const ref = prRef(h.html_url);

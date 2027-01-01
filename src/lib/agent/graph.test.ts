@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSyncGraph, type TaskUpdate } from './graph';
-import type { Task, UserStatus } from '@/types/database';
+import type { Task, TaskPr, UserStatus } from '@/types/database';
 
 const ISSUE = '/repos/acme/app/issues/1';
 const PR = '/repos/acme/private/pulls/2';
+const FOLLOW_UP = '/repos/acme/private/pulls/3';
+const FOLLOW_UP_URL = 'https://github.com/acme/private/pull/3';
 
 const statuses = [
   { key: 'assigned', label: 'Assigned', group_name: 'todo' },
@@ -66,10 +68,27 @@ const openPr = {
 function stubGithub(
   prStatus: number,
   pr: object = {},
-  issueExtra: object = {}
+  issueExtra: object = {},
+  crossReferenced: object[] = []
 ) {
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('https://api.github.com', '').split('?')[0];
+    if (path === '/graphql') {
+      return Response.json({
+        data: {
+          repository: {
+            issue: {
+              timelineItems: {
+                nodes: crossReferenced.map((source) => ({ source })),
+              },
+            },
+          },
+        },
+      });
+    }
+    if (path === FOLLOW_UP) {
+      return Response.json({ ...openPr, number: 3, html_url: FOLLOW_UP_URL });
+    }
     if (path === PR || (prStatus !== 200 && path.startsWith(PR))) {
       return Response.json(pr, { status: prStatus });
     }
@@ -85,7 +104,8 @@ function stubGithub(
 async function sync(
   t: Task,
   answer: Record<string, unknown> = {},
-  onParent?: (taskId: string, parent: string) => Promise<void>
+  onParent?: (taskId: string, parent: string) => Promise<void>,
+  onPrs?: (taskId: string, prs: TaskPr[]) => Promise<void>
 ) {
   const updates: TaskUpdate[] = [];
   const prompts: string[] = [];
@@ -106,6 +126,7 @@ async function sync(
     },
     onProgress: async () => {},
     onParent,
+    onPrs,
     decide: null,
     jevMode: 'off',
     gateThreshold: 0.3,
@@ -203,5 +224,53 @@ describe('the parent of a sub-issue', () => {
 
   it('is not reported for an issue without one', async () => {
     expect(await parentsOf(task(), { parent_issue_url: null })).toEqual([]);
+  });
+});
+
+describe('several PRs for one issue', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const FIXES = 'Fixes https://github.com/acme/app/issues/1';
+  const ref = (number: number, over: object = {}) => ({
+    url: `https://github.com/acme/private/pull/${number}`,
+    title: `PR ${number}`,
+    state: 'MERGED',
+    createdAt: `2026-01-0${number}T00:00:00Z`,
+    body: FIXES,
+    author: { login: 'author' },
+    ...over,
+  });
+
+  const run = async (refs: object[], pr: object = openPr, t = task()) => {
+    stubGithub(200, pr, {}, refs);
+    const lists: TaskPr[][] = [];
+    const { updates } = await sync(t, {}, undefined, async (_id, prs) => {
+      lists.push(prs);
+    });
+    return { prs: lists[0]?.map((p) => [p.url.at(-1), p.state]), updates };
+  };
+
+  it('lists the PRs by the same author that fix the issue', async () => {
+    const { prs } = await run([
+      ref(2, { state: 'OPEN' }),
+      ref(4),
+      ref(5, { body: 'Related to https://github.com/acme/app/issues/1' }),
+      ref(6, { author: { login: 'someone-else' } }),
+    ]);
+    expect(prs).toEqual([
+      ['2', 'open'],
+      ['4', 'merged'],
+    ]);
+  });
+
+  it('follows a newer open PR once the tracked one is merged', async () => {
+    const merged = { ...openPr, state: 'closed', merged: true };
+    const { updates } = await run([ref(2), ref(3, { state: 'OPEN' })], merged);
+    expect(updates[0].pr_url).toBe(FOLLOW_UP_URL);
+  });
+
+  it('stays on the tracked PR when the newer one is merged too', async () => {
+    const { updates } = await run([ref(2), ref(3)]);
+    expect(updates[0].pr_url).not.toBe(FOLLOW_UP_URL);
   });
 });

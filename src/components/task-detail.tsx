@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { getStatusByKey, getStatusColor } from '@/lib/status';
 import { useDashboardData } from '@/components/dashboard-data-provider';
 import { shortenGitHubUrl } from '@/lib/github';
+import { prList } from '@/lib/prs';
 import type { Task } from '@/types/database';
 
 export function TaskDetail({ task: serverTask }: { task: Task }) {
@@ -24,6 +25,7 @@ export function TaskDetail({ task: serverTask }: { task: Task }) {
   // The page payload can be up to 30s old (router reuse) and is all there is
   // on a deep link before the shared list loads; prefer the live row.
   const task = tasks.find((t) => t.id === serverTask.id) ?? serverTask;
+  const prs = prList(task);
   const currentStatus = getStatusByKey(statuses, task.status);
   const colorConfig = getStatusColor(currentStatus?.color ?? 'gray');
 
@@ -92,19 +94,26 @@ export function TaskDetail({ task: serverTask }: { task: Task }) {
           )}
 
           <div className="mt-6 grid grid-cols-2 gap-4 rounded-lg border p-4 text-sm md:grid-cols-3">
-            {task.pr_url && (
+            {prs.length > 0 && (
               <div>
-                <span className="text-muted-foreground">Pull Request</span>
-                <p className="mt-1">
-                  <a
-                    href={task.pr_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 hover:underline dark:text-blue-400"
-                  >
-                    {shortenGitHubUrl(task.pr_url)}
-                  </a>
-                </p>
+                <span className="text-muted-foreground">
+                  Pull Request{prs.length > 1 ? 's' : ''}
+                </span>
+                {prs.map((pr) => (
+                  <p key={pr.url} className="mt-1">
+                    <a
+                      href={pr.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      {shortenGitHubUrl(pr.url)}
+                    </a>
+                    {pr.state && (
+                      <span className="text-muted-foreground"> {pr.state}</span>
+                    )}
+                  </p>
+                ))}
               </div>
             )}
             <div>

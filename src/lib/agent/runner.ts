@@ -12,6 +12,7 @@ import {
   userSetStatus,
 } from './manual';
 import { parentSuggestion, type SubIssueState } from './family';
+import { isRemovedPr, mergePrs } from '@/lib/prs';
 import { decrypt, decryptIfEncrypted } from '@/lib/encryption';
 import {
   fetchAllIssueEvents,
@@ -22,7 +23,7 @@ import {
   searchReviewRequests,
 } from '@/lib/github';
 import { discoverAssigned, type DiscoveredTask } from './discover';
-import type { Task, UserStatus } from '@/types/database';
+import type { Task, TaskPr, UserStatus } from '@/types/database';
 
 interface SyncCredentials {
   githubToken: string;
@@ -172,7 +173,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
           const { data, error } = await supabase
             .from('tasks')
             .select(
-              'id, issue_url, pr_url, repo_owner, repo_name, issue_number, archived, note'
+              'id, issue_url, pr_url, prs, repo_owner, repo_name, issue_number, archived, note'
             )
             .eq('user_id', userId);
           if (error) throw new Error(error.message);
@@ -327,6 +328,25 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
       }
     };
 
+    const applyPrs = async (id: string, found: TaskPr[]) => {
+      // Read again just before the write: the user may have added or removed
+      // a PR since this run loaded its tasks.
+      const { data, error: readError } = await supabase
+        .from('tasks')
+        .select('prs')
+        .eq('id', id)
+        .single();
+      const stored = (data?.prs as TaskPr[] | undefined) ?? [];
+      const prs = mergePrs(stored, found);
+      if (!readError && prs === stored) return;
+      const { error } = readError
+        ? { error: readError }
+        : await supabase.from('tasks').update({ prs }).eq('id', id);
+      if (error) {
+        fieldErrors.push(`Could not list the PRs of ${id}: ${error.message}`);
+      }
+    };
+
     const applyUpdate = async (update: TaskUpdate) => {
       if (update.confidence < 0.6) return;
       const currentTask = tasks.find((t) => t.id === update.taskId);
@@ -385,7 +405,8 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
       // Rich fields — only update if AI provided a value (non-null)
       if (update.issue_title != null)
         updateData.issue_title = update.issue_title;
-      if (update.pr_url != null) updateData.pr_url = update.pr_url;
+      if (update.pr_url != null && !isRemovedPr(currentTask.prs, update.pr_url))
+        updateData.pr_url = update.pr_url;
       const assignedDate = assignedDateToWrite(
         currentTask,
         update.assigned_date
@@ -453,6 +474,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
               status,
               status_group: group,
               pr_url: currentTask.pr_url,
+              prs: currentTask.prs,
               assigned_date: currentTask.assigned_date,
               is_reviewer: isReviewer ?? currentTask.is_reviewer,
               note: `Payment moved from ${currentTask.issue_url}`,
@@ -545,6 +567,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
         analyze,
         onUpdate: applyUpdate,
         onParent: applyParent,
+        onPrs: applyPrs,
         decide,
         jevMode: decide ? jevModeFromEnv() : 'off',
         gateThreshold: Number(process.env.JEV_GATE_THRESHOLD ?? 0.3),

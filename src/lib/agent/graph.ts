@@ -64,11 +64,20 @@ import {
   fetchFailingChecks,
   fetchComment,
   fetchPRCommentsSince,
+  fetchIssuePrs,
   fetchIssueTimeline,
   fetchCommitDate,
   type PrCommentRef,
 } from '@/lib/github';
-import type { Task, TaskStatus, UserStatus } from '@/types/database';
+import {
+  currentPr,
+  fixesIssue,
+  isRemovedPr,
+  mergePrs,
+  prList,
+  samePr,
+} from '@/lib/prs';
+import type { Task, TaskPr, TaskStatus, UserStatus } from '@/types/database';
 import type { GitHubIssue, GitHubPullRequest } from '@/types/github';
 
 export interface TaskUpdate {
@@ -130,6 +139,9 @@ const GraphState = Annotation.Root({
   // Separate from onUpdate so a task the gate skips still gets its parent.
   onParent: Annotation<
     ((taskId: string, parent: string) => Promise<void>) | undefined
+  >,
+  onPrs: Annotation<
+    ((taskId: string, prs: TaskPr[]) => Promise<void>) | undefined
   >,
   decide: Annotation<Decider | null>,
   jevMode: Annotation<JevMode>,
@@ -243,6 +255,42 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       await state.onParent?.(task.id, parent);
     }
 
+    // Null when GitHub did not answer: the row keeps the PR it has.
+    const linkedPrs = parsed.isPr
+      ? null
+      : await fetchIssuePrs(
+          owner,
+          repo,
+          number,
+          prList(task).map((p) => p.url),
+          token
+        ).catch(() => null);
+    const trackedAuthor =
+      linkedPrs?.find((p) => samePr(p.url, task.pr_url))?.author ??
+      (task.is_reviewer === true ? null : username);
+    const issuePrs = (linkedPrs ?? [])
+      .filter(
+        (p) =>
+          prList(task).some((known) => samePr(known.url, p.url)) ||
+          (!!trackedAuthor &&
+            p.author?.toLowerCase() === trackedAuthor.toLowerCase() &&
+            fixesIssue(p.body, p.repo, { owner, repo, number }))
+      )
+      .map(
+        ({ url, title, state, created_at }): TaskPr => ({
+          url,
+          title,
+          state,
+          created_at,
+        })
+      );
+    if (issuePrs.length > 0) await state.onPrs?.(task.id, issuePrs);
+    const trackedPrUrl = currentPr(
+      mergePrs(task.prs ?? [], issuePrs),
+      task.pr_url
+    );
+    const movedPrUrl = trackedPrUrl !== task.pr_url ? trackedPrUrl : null;
+
     // Find or fetch linked PR
     let prData = null;
     let reviews = null;
@@ -255,9 +303,9 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
         fetchPRReviews(owner, repo, number, token),
       ]);
       discoveredPrUrl = prData.html_url;
-    } else if (task.pr_url) {
+    } else if (trackedPrUrl) {
       // PR already known
-      const prParsed = parsePrUrl(task.pr_url);
+      const prParsed = parsePrUrl(trackedPrUrl);
       if (prParsed) {
         const known = await Promise.all([
           fetchPR(prParsed.owner, prParsed.repo, prParsed.number, token),
@@ -273,7 +321,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
         task.is_reviewer === true
           ? null
           : await findLinkedPR(owner, repo, number, username, token);
-      if (linkedPR) {
+      if (linkedPR && !isRemovedPr(task.prs, linkedPR.html_url)) {
         prData = linkedPR;
         discoveredPrUrl = linkedPR.html_url;
         reviews = await fetchPRReviews(owner, repo, linkedPR.number, token);
@@ -700,7 +748,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
           )
         : undefined,
       // Pre-extracted data for the AI to confirm or override
-      existingPrUrl: task.pr_url,
+      existingPrUrl: trackedPrUrl,
       existingAssignedDate: task.assigned_date,
       existingAmount: task.amount,
       existingPaymentDate: task.payment_date,
@@ -744,7 +792,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
         flags: result.flags || [],
         // Rich fields — AI decides what to populate
         issue_title: result.issue_title ?? undefined,
-        pr_url: result.pr_url ?? discoveredPrUrl,
+        pr_url: movedPrUrl ?? result.pr_url ?? discoveredPrUrl,
         assigned_date: result.assigned_date ?? assignedDate,
         payment_date: result.payment_date ?? undefined,
         amount: result.amount ?? undefined,
@@ -757,7 +805,7 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
               hasOwnPr:
                 prData || asReviewer
                   ? ownPr
-                  : Boolean(result.pr_url ?? task.pr_url),
+                  : Boolean(result.pr_url ?? trackedPrUrl),
               modelRole:
                 typeof result.role === 'string' ? result.role : undefined,
             }),

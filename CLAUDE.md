@@ -54,7 +54,7 @@ Auto-sync: `user_settings.auto_sync_enabled` + `sync_interval_hours`; a user is 
 
 ### Task Table (`components/task-table/`)
 
-Notion-style inline-editable table. Cell components in `cells/` subfolder (status-cell, url-cell, text-cell, date-cell, amount-cell, note-cell). Each cell handles its own edit mode. The table uses `useTasks` and `useCustomColumns` hooks for CRUD with optimistic updates and Supabase Realtime subscriptions.
+Notion-style inline-editable table. Cell components in `cells/` subfolder (status-cell, pr-cell, text-cell, date-cell, amount-cell, note-cell). Each cell handles its own edit mode. The table uses `useTasks` and `useCustomColumns` hooks for CRUD with optimistic updates and Supabase Realtime subscriptions.
 
 ### Browser Extension (`extension/`)
 

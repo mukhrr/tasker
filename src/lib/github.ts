@@ -7,6 +7,7 @@ import type {
   GitHubCheckRun,
 } from '@/types/github';
 import type { SearchHit } from '@/lib/agent/discover';
+import type { TaskPr } from '@/types/database';
 
 const GITHUB_API = 'https://api.github.com';
 
@@ -355,6 +356,105 @@ export async function fetchIssueTimeline(
     `/repos/${owner}/${repo}/issues/${number}/timeline?per_page=100&page=${page}`,
     token
   );
+}
+
+export interface LinkedPr extends TaskPr {
+  repo: string;
+  author: string | null;
+  body: string | null;
+}
+
+interface PrNode {
+  url?: string;
+  title: string;
+  state: 'OPEN' | 'MERGED' | 'CLOSED';
+  createdAt: string;
+  body: string | null;
+  author: { login: string } | null;
+}
+
+const PR_STATES = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const;
+const KNOWN_PRS_MAX = 20;
+
+// Every PR that references the issue plus the ones already on the row, in one
+// GraphQL call: REST needs a page per 100 timeline events and a call per PR.
+export async function fetchIssuePrs(
+  owner: string,
+  repo: string,
+  number: number,
+  knownUrls: string[],
+  token: string
+): Promise<LinkedPr[]> {
+  const known = knownUrls
+    .map(parsePrUrl)
+    .filter((p) => p !== null)
+    .slice(0, KNOWN_PRS_MAX)
+    .map((p) => `https://github.com/${p.owner}/${p.repo}/pull/${p.number}`);
+  const fields =
+    '... on PullRequest { url title state createdAt body author { login } }';
+  const query = `query($owner: String!, $repo: String!, $number: Int!${known
+    .map((_, i) => `, $pr${i}: URI!`)
+    .join('')}) {
+    repository(owner: $owner, name: $repo) {
+      issue(number: $number) {
+        timelineItems(last: 100, itemTypes: [CROSS_REFERENCED_EVENT]) {
+          nodes { ... on CrossReferencedEvent { source { ${fields} } } }
+        }
+      }
+    }
+    ${known.map((_, i) => `pr${i}: resource(url: $pr${i}) { ${fields} }`).join('\n')}
+  }`;
+  const res = await fetch(`${GITHUB_API}/graphql`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      query,
+      variables: {
+        owner,
+        repo,
+        number,
+        ...Object.fromEntries(known.map((url, i) => [`pr${i}`, url])),
+      },
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`GitHub API error: ${res.status} for PRs of #${number}`);
+  }
+  // A PR the token cannot read comes back null beside an errors entry; the
+  // rest of the data is still good.
+  const { data } = (await res.json()) as {
+    data?: Record<string, unknown> & {
+      repository?: {
+        issue?: {
+          timelineItems?: { nodes?: ({ source?: PrNode } | null)[] };
+        } | null;
+      } | null;
+    };
+  };
+  const nodes = [
+    ...(data?.repository?.issue?.timelineItems?.nodes ?? []).map(
+      (n) => n?.source
+    ),
+    ...known.map((_, i) => data?.[`pr${i}`] as PrNode | null | undefined),
+  ];
+  const byUrl = new Map<string, LinkedPr>();
+  for (const node of nodes) {
+    const parsed = node?.url ? parsePrUrl(node.url) : null;
+    if (!node?.url || !parsed) continue;
+    byUrl.set(node.url.toLowerCase(), {
+      url: node.url,
+      title: node.title,
+      state: PR_STATES[node.state],
+      created_at: node.createdAt,
+      repo: `${parsed.owner}/${parsed.repo}`,
+      author: node.author?.login ?? null,
+      body: node.body,
+    });
+  }
+  return [...byUrl.values()];
 }
 
 export async function findLinkedPR(

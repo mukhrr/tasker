@@ -120,7 +120,7 @@ Rules enforced in code after the model answers (`src/lib/agent/facts.ts`):
 | Regression        | suggested while a regression of the merged PR is open                                    |
 | NewDot            | "Approved: @dev due $X via NewDot" counts as paid                                        |
 
-Three task shapes get special handling:
+Some task shapes get special handling:
 
 - **PR-comment leads** (`src/lib/agent/lead.ts`): a task linked to a comment on someone's PR, kept as a
   possible new issue. The sync reads the replies and linked issues. It then relinks the task to the new
@@ -128,6 +128,9 @@ Three task shapes get special handling:
 - **Sub-issues**: GitHub names an issue's parent, and the sync stores it (`tasks.parent_issue`). When the
   parent is a task too, its sub-issues nest under it in the table and the family counts as one job; the
   parent's status picks the tab. Once a sub-issue has started, the sync suggests `reviewing` for the parent.
+- **Several PRs**: the sync lists every PR by the same author that says it fixes the issue (`tasks.prs`);
+  one that only mentions it is left out. `pr_url` is the current PR, which the status is read from. It moves to
+  a newer open PR once the current one is merged or closed.
 - **Moved payments**: when a comment says payment is handled in another issue, the task is archived
   and that issue is added as a task.
 

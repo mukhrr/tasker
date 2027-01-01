@@ -9,7 +9,7 @@ import {
   PAYMENT_OVERDUE_ROW_BG,
 } from '@/lib/status';
 import type { UserStatus } from '@/types/database';
-import { UrlCell } from './cells/url-cell';
+import { PrCell } from './cells/pr-cell';
 import { IssueCell } from './cells/issue-cell';
 import { StatusCell } from './cells/status-cell';
 import { DateCell } from './cells/date-cell';
@@ -18,6 +18,7 @@ import { TextCell } from './cells/text-cell';
 import { NoteCell } from './cells/note-cell';
 import { TurnCell } from './cells/turn-cell';
 import { HighlightText } from './highlight-text';
+import { prList } from '@/lib/prs';
 import { taskOwedPosts, taskRole, whoseTurn } from '@/lib/role';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -110,7 +111,7 @@ export function TaskRow({
   const family =
     place.kind === 'task' && place.family.subs.length > 0 ? place.family : null;
   const subPrCount = family
-    ? new Set(family.subs.map((t) => t.pr_url).filter(Boolean)).size
+    ? new Set(family.subs.flatMap((t) => prList(t).map((p) => p.url))).size
     : 0;
 
   // The parent row carries the reminder for the whole family.
@@ -350,9 +351,9 @@ function CellContent({
       return isSyncing && !task.pr_url ? (
         <Skeleton className="h-4 w-28" />
       ) : (
-        <UrlCell
-          value={task.pr_url}
-          onChange={(v) => ctx.handleUpdateTask(task.id, { pr_url: v })}
+        <PrCell
+          task={task}
+          onChange={(updates) => ctx.handleUpdateTask(task.id, updates)}
           highlight={search}
           emptyLabel={
             subPrCount > 0
@@ -453,18 +454,7 @@ function ReadOnlyCell({
 }) {
   switch (columnKey) {
     case 'pr':
-      return task.pr_url ? (
-        <a
-          href={normalizeUrl(task.pr_url)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-sm text-muted-foreground hover:underline"
-        >
-          {shortenGitHubUrl(task.pr_url)}
-        </a>
-      ) : (
-        <span className="text-sm text-muted-foreground">—</span>
-      );
+      return <PrCell task={task} highlight={search} readOnly />;
 
     case 'status': {
       const s = getStatusByKey(statuses, task.status);

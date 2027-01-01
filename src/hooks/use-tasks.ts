@@ -162,6 +162,7 @@ export function useTasks<T extends TaskListItem = Task>(
       issue_title: null,
       additional_bugs_fixed: 0,
       pr_url: null,
+      prs: [],
       status_group: 'todo',
       amount: null,
       payment_date: null,

@@ -247,6 +247,13 @@ const requested = (login: string, created_at: string) =>
   }) as GitHubEvent;
 
 describe('newReviewHits', () => {
+  it('drops a PR listed on an issue row', () => {
+    const listed = row({
+      prs: [{ url: 'https://github.com/Expensify/App/pull/7' }],
+    });
+    expect(newReviewHits([pr(7)], [listed])).toEqual([]);
+  });
+
   it('keeps a PR that has no row', () => {
     expect(newReviewHits([pr(7)], [row()])).toEqual([pr(7)]);
   });
