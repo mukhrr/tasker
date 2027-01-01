@@ -7,6 +7,7 @@ import {
   ArchiveRestore,
   CircleDot,
   Link2,
+  ListTree,
   Unlink2,
   Trash2,
   X,
@@ -23,6 +24,7 @@ import {
   getStatusesByGroup,
   STATUS_GROUP_LABELS,
 } from '@/lib/status';
+import { shortenGitHubUrl } from '@/lib/github';
 import type { Task, UserStatus } from '@/types/database';
 import { statusesForRole, type TaskRole } from '@/lib/role';
 
@@ -46,6 +48,8 @@ export function BulkActionsBar({
   onLink,
   onUnlink,
   canUnlink,
+  nestParents,
+  onNest,
   onClear,
 }: {
   selectedCount: number;
@@ -59,9 +63,13 @@ export function BulkActionsBar({
   onLink: () => void;
   onUnlink: () => void;
   canUnlink: boolean;
+  /** Selected rows that can become the parent of the others. */
+  nestParents: Task[];
+  onNest: (parentId: string) => void;
   onClear: () => void;
 }) {
   const [statusOpen, setStatusOpen] = useState(false);
+  const [nestOpen, setNestOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
 
@@ -170,6 +178,45 @@ export function BulkActionsBar({
           <Unlink2 className="h-3.5 w-3.5" />
           Unlink
         </Button>
+      )}
+
+      {nestParents.length > 0 && (
+        <Popover open={nestOpen} onOpenChange={setNestOpen}>
+          <PopoverTrigger
+            render={
+              <Button variant="outline" size="sm" className="gap-2">
+                <ListTree className="h-3.5 w-3.5" />
+                Nest under
+              </Button>
+            }
+          />
+          <PopoverContent align="start" className="w-80">
+            <p className="px-2 pb-1 text-xs text-muted-foreground">
+              Pick the parent of the other selected rows
+            </p>
+            <div className="max-h-72 overflow-y-auto">
+              {nestParents.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    setNestOpen(false);
+                    onNest(t.id);
+                  }}
+                  className="flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-muted"
+                >
+                  <span className="flex-1 truncate">
+                    {t.issue_title || shortenGitHubUrl(t.issue_url)}
+                  </span>
+                  {t.issue_number && (
+                    <span className="text-xs text-muted-foreground">
+                      #{t.issue_number}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
       )}
 
       {/* Archiving in bulk empties the view under the user, so it confirms

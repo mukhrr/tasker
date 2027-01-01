@@ -11,10 +11,12 @@ import {
   reviewerToWrite,
   userSetStatus,
 } from './manual';
+import { parentSuggestion, type SubIssueState } from './family';
 import { decrypt, decryptIfEncrypted } from '@/lib/encryption';
 import {
   fetchAllIssueEvents,
   fetchIssue,
+  issueRef,
   parseIssueUrl,
   searchAssignedIssues,
   searchReviewRequests,
@@ -298,10 +300,44 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
   try {
     const graph = createSyncGraph();
 
+    // Every sub-issue row, paid and archived ones too: they still show that
+    // work on the parent has started.
+    const { data: subRows } = await supabase
+      .from('tasks')
+      .select('parent_issue, status, pr_url')
+      .eq('user_id', userId)
+      .not('parent_issue', 'is', null);
+    const subsByParent = new Map<string, SubIssueState[]>();
+    for (const row of subRows ?? []) {
+      const subs = subsByParent.get(row.parent_issue) ?? [];
+      subs.push(row);
+      subsByParent.set(row.parent_issue, subs);
+    }
+
+    const applyParent = async (id: string, parent: string) => {
+      // Filtered on null so a row the user nested or detached during this
+      // run wins. Not fatal: the row only stays ungrouped.
+      const { error } = await supabase
+        .from('tasks')
+        .update({ parent_issue: parent })
+        .eq('id', id)
+        .is('parent_issue', null);
+      if (error) {
+        fieldErrors.push(`Could not set the parent of ${id}: ${error.message}`);
+      }
+    };
+
     const applyUpdate = async (update: TaskUpdate) => {
       if (update.confidence < 0.6) return;
       const currentTask = tasks.find((t) => t.id === update.taskId);
       if (!currentTask) return;
+
+      update.suggestedStatus = parentSuggestion(
+        currentTask.status,
+        update.suggestedStatus,
+        subsByParent.get(issueRef(currentTask)) ?? [],
+        (finalStatuses as UserStatus[]) ?? []
+      );
 
       // One timestamp for both, so a status the sync set never reads as a
       // hand edit on the next run.
@@ -508,6 +544,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
         githubToken,
         analyze,
         onUpdate: applyUpdate,
+        onParent: applyParent,
         decide,
         jevMode: decide ? jevModeFromEnv() : 'off',
         gateThreshold: Number(process.env.JEV_GATE_THRESHOLD ?? 0.3),

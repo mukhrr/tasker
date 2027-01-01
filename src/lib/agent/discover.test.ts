@@ -168,6 +168,21 @@ describe('discoverAssigned', () => {
     });
   });
 
+  it('stores the parent of a new sub-issue', async () => {
+    const { deps, inserted } = setup({
+      search: async () => [
+        hit(2, {
+          parent_issue_url:
+            'https://api.github.com/repos/Expensify/App/issues/1',
+        }),
+      ],
+    });
+
+    await run(deps, status);
+
+    expect(inserted[0].parent_issue).toBe('expensify/app#1');
+  });
+
   it('adds nothing and reports once when there is no assigned status', async () => {
     const { deps, inserted } = setup();
 

@@ -9,10 +9,12 @@ export function UrlCell({
   value,
   onChange,
   highlight,
+  emptyLabel = '—',
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
   highlight?: string;
+  emptyLabel?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? '');
@@ -48,7 +50,7 @@ export function UrlCell({
         onClick={() => setEditing(true)}
         className="cursor-pointer text-sm text-muted-foreground"
       >
-        —
+        {emptyLabel}
       </span>
     );
   }

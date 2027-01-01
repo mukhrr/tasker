@@ -1,4 +1,10 @@
-import { parseIssueUrl, parsePrCommentUrl, parsePrUrl } from '@/lib/github';
+import {
+  issueRef,
+  parentRef,
+  parseIssueUrl,
+  parsePrCommentUrl,
+  parsePrUrl,
+} from '@/lib/github';
 import type { Task, TaskStatusGroup } from '@/types/database';
 import type { GitHubEvent } from '@/types/github';
 
@@ -11,6 +17,7 @@ export interface SearchHit {
   number: number;
   body?: string | null;
   pull_request?: unknown;
+  parent_issue_url?: string | null;
 }
 
 export interface DiscoveredTask {
@@ -27,18 +34,6 @@ type TrackedRow = Pick<
 
 export function searchCutoff(now: Date): string {
   return new Date(now.getTime() - WINDOW_MS).toISOString().slice(0, 10);
-}
-
-// Unlike issueKey this ignores a comment id: a row linked to a comment on
-// an issue is synced as that issue, so it already tracks it.
-function issueRef(t: Partial<TrackedRow> & { issue_url: string }): string {
-  const parsed = parseIssueUrl(t.issue_url);
-  const owner = t.repo_owner ?? parsed?.owner;
-  const repo = t.repo_name ?? parsed?.repo;
-  const number = t.issue_number ?? parsed?.number;
-  return (
-    owner && repo && number ? `${owner}/${repo}#${number}` : t.issue_url
-  ).toLowerCase();
 }
 
 // alreadyAdded holds issues earlier syncs inserted, so a row the user
@@ -157,6 +152,7 @@ export interface NewTask {
   assigned_date: string;
   note: string;
   is_reviewer?: boolean;
+  parent_issue?: string;
 }
 
 export interface Relink {
@@ -260,6 +256,7 @@ export async function discoverAssigned(
       );
       const assignedAt = recentAssignment(events, username, now);
       if (!assignedAt) continue;
+      const parent = parentRef(hit.parent_issue_url);
       const taskId = await deps.insert({
         issue_url: hit.html_url,
         issue_title: hit.title,
@@ -270,6 +267,7 @@ export async function discoverAssigned(
         status_group: assignedStatus.group_name,
         assigned_date: assignedAt,
         note: 'Added by sync',
+        ...(parent ? { parent_issue: parent } : {}),
       });
       discovered.push({
         taskId,

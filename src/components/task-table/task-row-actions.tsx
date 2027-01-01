@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   TimerReset,
   ArrowLeftRight,
+  CornerLeftUp,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -52,6 +53,7 @@ export function TaskRowActions({
   isStale,
   isReviewer,
   onMoveRole,
+  onDetach,
   onSync,
   onDelete,
   onRequestDelete,
@@ -67,6 +69,9 @@ export function TaskRowActions({
   isStale: boolean;
   isReviewer: boolean;
   onMoveRole: () => void;
+  /** Sub-issues only: takes the row out of its family. Its parent decides the
+   * role tab, so this stands in for the move action. */
+  onDetach?: () => void;
   onSync: () => void;
   onDelete: () => void;
   onRequestDelete: () => void;
@@ -74,7 +79,13 @@ export function TaskRowActions({
   onArchive: () => void;
   onClearHighlight: () => void;
 }) {
-  const moveLabel = isReviewer ? 'Move to Committer' : 'Move to Reviewer';
+  const moveLabel = onDetach
+    ? 'Detach from parent'
+    : isReviewer
+      ? 'Move to Committer'
+      : 'Move to Reviewer';
+  const onMove = onDetach ?? onMoveRole;
+  const MoveIcon = onDetach ? CornerLeftUp : ArrowLeftRight;
 
   if (isConfirmingDelete) {
     return (
@@ -136,11 +147,11 @@ export function TaskRowActions({
           </InlineAction>
           <InlineAction label={moveLabel}>
             <button
-              onClick={onMoveRole}
+              onClick={onMove}
               aria-label={moveLabel}
               className={ICON_BUTTON}
             >
-              <ArrowLeftRight className="h-4 w-4" />
+              <MoveIcon className="h-4 w-4" />
             </button>
           </InlineAction>
           <InlineAction label={isArchived ? 'Unarchive' : 'Archive'}>
@@ -201,8 +212,8 @@ export function TaskRowActions({
             <Eye className="h-3.5 w-3.5" />
             View
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={onMoveRole}>
-            <ArrowLeftRight className="h-3.5 w-3.5" />
+          <DropdownMenuItem onClick={onMove}>
+            <MoveIcon className="h-3.5 w-3.5" />
             {moveLabel}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onArchive}>

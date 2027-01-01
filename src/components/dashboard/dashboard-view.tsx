@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { taskRole } from '@/lib/role';
+import { payableTasks, topLevelTasks } from '@/lib/families';
 import { countActiveIssues } from '@/lib/status';
 import { useRoleParam } from '@/hooks/use-role-param';
 import {
@@ -23,6 +24,7 @@ import {
   payoutsDue,
   unpaidByStatus,
 } from '@/lib/dashboard-charts';
+import type { Task } from '@/types/database';
 
 type DashboardRole = 'all' | 'contributor' | 'reviewer';
 
@@ -48,19 +50,24 @@ export function DashboardView() {
     statuses: { statuses },
   } = useDashboardData();
   const [role, setRole] = useRoleParam<DashboardRole>(DASHBOARD_ROLES, 'all');
+  const topLevel = useMemo(() => topLevelTasks(tasks), [tasks]);
+  const inRole = useMemo(
+    () => (t: Task) => role === 'all' || taskRole(t) === role,
+    [role]
+  );
   const roleTasks = useMemo(
-    () => (role === 'all' ? tasks : tasks.filter((t) => taskRole(t) === role)),
-    [tasks, role]
+    () => payableTasks(tasks).filter(inRole),
+    [tasks, inRole]
   );
   const counts = useMemo(() => {
     let reviewer = 0;
-    for (const t of tasks) if (taskRole(t) === 'reviewer') reviewer += 1;
+    for (const t of topLevel) if (taskRole(t) === 'reviewer') reviewer += 1;
     return {
-      all: tasks.length,
-      contributor: tasks.length - reviewer,
+      all: topLevel.length,
+      contributor: topLevel.length - reviewer,
       reviewer,
     };
-  }, [tasks]);
+  }, [topLevel]);
   const stats = useDashboardStats(roleTasks);
   const charts = useMemo(() => {
     const now = new Date();
@@ -71,8 +78,8 @@ export function DashboardView() {
     };
   }, [roleTasks, statuses]);
   const activeCount = useMemo(
-    () => countActiveIssues(roleTasks, statuses),
-    [roleTasks, statuses]
+    () => countActiveIssues(topLevel.filter(inRole), statuses),
+    [topLevel, inRole, statuses]
   );
   const isAll = role === 'all';
 

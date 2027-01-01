@@ -57,6 +57,7 @@ import {
   fetchIssueEvents,
   parseTaskUrl,
   parsePrUrl,
+  parentRef,
   parsePrCommentUrl,
   findLinkedPR,
   findReviewedPR,
@@ -126,6 +127,10 @@ const GraphState = Annotation.Root({
   // an abort (usage limit, timeout) instead of being lost with the run.
   onUpdate: Annotation<(update: TaskUpdate) => Promise<void>>,
   onProgress: Annotation<(done: number, total: number) => Promise<void>>,
+  // Separate from onUpdate so a task the gate skips still gets its parent.
+  onParent: Annotation<
+    ((taskId: string, parent: string) => Promise<void>) | undefined
+  >,
   decide: Annotation<Decider | null>,
   jevMode: Annotation<JevMode>,
   gateThreshold: Annotation<number>,
@@ -232,6 +237,11 @@ async function fetchGithubData(state: State): Promise<Partial<State>> {
       fetchIssueComments(owner, repo, number, token),
       fetchIssueEvents(owner, repo, number, token),
     ]);
+
+    const parent = parentRef(issue.parent_issue_url);
+    if (parent && task.parent_issue == null) {
+      await state.onParent?.(task.id, parent);
+    }
 
     // Find or fetch linked PR
     let prData = null;

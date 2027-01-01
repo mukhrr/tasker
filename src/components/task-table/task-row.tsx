@@ -22,8 +22,11 @@ import { taskOwedPosts, taskRole, whoseTurn } from '@/lib/role';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TaskRowActions } from './task-row-actions';
+import { FamilyMeta, FamilyToggle, SubIssueLine } from './family-parts';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Link2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { FamilyRow } from '@/lib/families';
 import type { BracketPart } from '@/lib/link-groups';
 import type { Task } from '@/types/database';
 import type { ColumnKey } from './column-config';
@@ -37,6 +40,8 @@ const BRACKET_CLASS: Record<BracketPart, string> = {
 
 interface TaskRowProps {
   task: Task;
+  /** Where the row sits: a parent or plain task, or a sub-issue under one. */
+  place: Exclude<FamilyRow<Task>, { kind: 'hold' }>;
   bracket: BracketPart | null;
   /** Linked tasks hidden by the current tab, filter or search. */
   hiddenPartners: number;
@@ -57,6 +62,8 @@ interface TaskRowProps {
     | 'handleSyncTask'
     | 'handleArchiveTask'
     | 'handleResetStaleTimer'
+    | 'handleDetach'
+    | 'toggleFamily'
     | 'isSelected'
     | 'toggleSelected'
     | 'deleteConfirmId'
@@ -69,6 +76,7 @@ interface TaskRowProps {
 
 export function TaskRow({
   task,
+  place,
   bracket,
   hiddenPartners,
   isSyncing,
@@ -98,18 +106,66 @@ export function TaskRow({
   };
   const isConfirmingDelete = ctx.deleteConfirmId === task.id;
 
-  const staleRowBg = getStaleRowBg(
-    ctx.statuses,
-    task.status,
-    task.status_changed_at
-  );
+  const isSub = place.kind === 'sub';
+  const family =
+    place.kind === 'task' && place.family.subs.length > 0 ? place.family : null;
+  const subPrCount = family
+    ? new Set(family.subs.map((t) => t.pr_url).filter(Boolean)).size
+    : 0;
+
+  // The parent row carries the reminder for the whole family.
+  const staleRowBg = isSub
+    ? ''
+    : getStaleRowBg(ctx.statuses, task.status, task.status_changed_at);
 
   const rowBg =
     (!task.archived && isPaymentOverdue(task.payment_date, task.status_group)
       ? PAYMENT_OVERDUE_ROW_BG
-      : staleRowBg) || (turn === 'me' && !task.archived ? 'bg-blue-500/5' : '');
+      : staleRowBg) ||
+    (turn === 'me' && !task.archived
+      ? 'bg-blue-500/5'
+      : isSub || family
+        ? 'bg-muted/50'
+        : '');
 
   const selected = ctx.isSelected(task.id);
+
+  const issueContent =
+    isSyncing && !task.issue_title ? (
+      <Skeleton className="h-4 w-36" />
+    ) : task.archived ? (
+      <div>
+        <a
+          href={normalizeUrl(task.issue_url)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-sm font-medium text-foreground hover:underline"
+        >
+          <HighlightText
+            text={task.issue_title || shortenGitHubUrl(task.issue_url)}
+            query={search}
+          />
+        </a>
+        {task.issue_title && (
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">
+            <HighlightText
+              text={shortenGitHubUrl(task.issue_url)}
+              query={search}
+            />
+          </div>
+        )}
+      </div>
+    ) : (
+      <IssueCell
+        issueUrl={task.issue_url}
+        issueTitle={task.issue_title}
+        onChange={(title) =>
+          ctx.handleUpdateTask(task.id, { issue_title: title })
+        }
+        highlight={search}
+        compact={isSub}
+      />
+    );
 
   return (
     <tr
@@ -138,40 +194,24 @@ export function TaskRow({
       </td>
 
       {/* Issue column (always first) */}
-      <td className="min-w-[300px] max-w-[450px] px-3 py-2 sm:px-4">
-        {isSyncing && !task.issue_title ? (
-          <Skeleton className="h-4 w-36" />
-        ) : task.archived ? (
-          <div>
-            <a
-              href={normalizeUrl(task.issue_url)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-medium text-foreground hover:underline"
-            >
-              <HighlightText
-                text={task.issue_title || shortenGitHubUrl(task.issue_url)}
-                query={search}
-              />
-            </a>
-            {task.issue_title && (
-              <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                <HighlightText
-                  text={shortenGitHubUrl(task.issue_url)}
-                  query={search}
-                />
-              </div>
-            )}
+      <td className="relative min-w-[300px] max-w-[450px] px-3 py-2 sm:px-4">
+        {isSub ? (
+          <SubIssueLine last={place.last}>{issueContent}</SubIssueLine>
+        ) : family && place.kind === 'task' ? (
+          <div className="flex items-start gap-2.5">
+            <FamilyToggle
+              open={place.open}
+              count={family.subs.length}
+              disabled={family.matched !== null}
+              onToggle={() => ctx.toggleFamily(task.id)}
+            />
+            <div className="min-w-0">
+              {issueContent}
+              <FamilyMeta family={family} statuses={ctx.statuses} />
+            </div>
           </div>
         ) : (
-          <IssueCell
-            issueUrl={task.issue_url}
-            issueTitle={task.issue_title}
-            onChange={(title) =>
-              ctx.handleUpdateTask(task.id, { issue_title: title })
-            }
-            highlight={search}
-          />
+          issueContent
         )}
       </td>
 
@@ -185,14 +225,27 @@ export function TaskRow({
       {visibleColumnKeys
         .filter((k) => k !== 'issue')
         .flatMap((key) => {
+          // The parent holds the money, so a dash on every sub-issue is noise.
+          const blankUntilHover =
+            isSub &&
+            ((key === 'amount' && task.amount == null) ||
+              (key === 'payment' && !task.payment_date));
           const cell = (
-            <td key={key} className={getCellClassName(key)}>
+            <td
+              key={key}
+              className={cn(
+                getCellClassName(key),
+                blankUntilHover &&
+                  '[&>*]:opacity-0 group-hover/row:[&>*]:opacity-100 focus-within:[&>*]:opacity-100'
+              )}
+            >
               <CellContent
                 columnKey={key}
                 task={task}
                 isSyncing={isSyncing}
                 search={search}
                 readOnly={task.archived}
+                subPrCount={subPrCount}
                 ctx={ctx}
               />
             </td>
@@ -228,6 +281,7 @@ export function TaskRow({
           isStale={Boolean(staleRowBg)}
           isReviewer={role === 'reviewer'}
           onMoveRole={() => ctx.handleMoveRole(task, role !== 'reviewer')}
+          onDetach={isSub ? () => void ctx.handleDetach(task) : undefined}
           onSync={() => ctx.handleSyncTask(task.id)}
           onDelete={() => {
             ctx.handleDeleteTask(task.id);
@@ -262,6 +316,7 @@ function CellContent({
   isSyncing,
   search,
   readOnly,
+  subPrCount,
   ctx,
 }: {
   columnKey: ColumnKey;
@@ -269,6 +324,8 @@ function CellContent({
   isSyncing: boolean;
   search: string;
   readOnly?: boolean;
+  /** PRs across a parent's sub-issues, shown while it has none itself. */
+  subPrCount: number;
   ctx: Pick<
     TaskTableContext,
     | 'statuses'
@@ -297,6 +354,11 @@ function CellContent({
           value={task.pr_url}
           onChange={(v) => ctx.handleUpdateTask(task.id, { pr_url: v })}
           highlight={search}
+          emptyLabel={
+            subPrCount > 0
+              ? `${subPrCount} PR${subPrCount === 1 ? '' : 's'}`
+              : undefined
+          }
         />
       );
 

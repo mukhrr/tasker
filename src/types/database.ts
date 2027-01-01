@@ -44,6 +44,8 @@ export interface Task {
   bz_posted_at: string | null;
   price_comment_posted_at: string | null;
   link_group: string | null;
+  // 'owner/repo#number'. Null until known, '' once the user detached the row.
+  parent_issue: string | null;
   last_synced_at: string | null;
   status_changed_at: string;
   created_at: string;

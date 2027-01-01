@@ -14,6 +14,14 @@ import { taskRole, turnOf } from '@/lib/role';
 import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
 import {
+  familyRows,
+  filterFamilies,
+  groupFamilies,
+  matchedTasks,
+  nestPlan,
+  withSubIssues,
+} from '@/lib/families';
+import {
   bracketPart,
   groupAdjacent,
   hiddenPartners,
@@ -34,6 +42,8 @@ import {
   saveFilters,
   loadActiveTab,
   saveActiveTab,
+  loadOpenFamilies,
+  saveOpenFamilies,
 } from './column-config';
 
 const ROLES: readonly TaskRole[] = ['contributor', 'reviewer'];
@@ -173,70 +183,97 @@ export function useTaskTable() {
     [sortConfig, handleSortChange]
   );
 
-  const roleTasks = useMemo(
-    () => tasksCrud.tasks.filter((t) => taskRole(t) === role),
-    [tasksCrud.tasks, role]
+  const families = useMemo(
+    () => groupFamilies(tasksCrud.tasks),
+    [tasksCrud.tasks]
+  );
+
+  const roleFamilies = useMemo(
+    () => families.filter((f) => taskRole(f.root) === role),
+    [families, role]
   );
 
   const roleCounts = useMemo(() => {
     const counts = { contributor: 0, reviewer: 0, myTurn: 0 };
-    for (const t of tasksCrud.tasks) {
-      if (t.archived) continue;
-      const r = taskRole(t);
-      counts[r] += 1;
-      if (turnOf(t) === 'me') counts.myTurn += 1;
+    for (const { root, subs } of families) {
+      if (root.archived) continue;
+      counts[taskRole(root)] += 1;
+      for (const t of [root, ...subs]) {
+        if (turnOf(t) === 'me') counts.myTurn += 1;
+      }
     }
     return counts;
-  }, [tasksCrud.tasks]);
+  }, [families]);
 
   const tabCounts = useMemo(
-    () => getTabCounts(roleTasks, statusesCrud.statuses),
-    [roleTasks, statusesCrud.statuses]
+    () =>
+      getTabCounts(
+        roleFamilies.map((f) => f.root),
+        statusesCrud.statuses
+      ),
+    [roleFamilies, statusesCrud.statuses]
   );
+
+  const [openFamilies, setOpenFamilies] = useState(() => loadOpenFamilies());
+  const toggleFamily = useCallback((id: string) => {
+    setOpenFamilies((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveOpenFamilies(next);
+      return next;
+    });
+  }, []);
+  const [openHolds, setOpenHolds] = useState<Set<string>>(new Set());
+  const toggleHold = useCallback((id: string) => {
+    setOpenHolds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const yourTurnActive = role === 'reviewer' && yourTurnOnly;
 
-  // Filtered + sorted tasks
-  const filteredTasks = useMemo(() => {
-    let filtered = roleTasks;
-
-    if (activeTab === 'archived') {
-      filtered = filtered.filter((t) => t.archived);
-    } else {
-      filtered = filtered.filter((t) => !t.archived);
-      if (activeTab !== 'all') {
-        filtered = filtered.filter(
-          (t) =>
-            getStatusGroup(statusesCrud.statuses, t.status) ===
-            (activeTab as TaskStatusGroup)
-        );
-      }
-    }
-
-    if (yourTurnActive) {
-      filtered = filtered.filter((t) => turnOf(t) === 'me');
-    }
-
-    // Apply filters
+  // Null while nothing narrows the list, so families keep their usual shape.
+  const matches = useMemo(() => {
+    const checks: ((t: Task) => boolean)[] = [];
+    if (yourTurnActive) checks.push((t) => turnOf(t) === 'me');
     if (filters.statuses.length > 0) {
-      filtered = filtered.filter((t) => filters.statuses.includes(t.status));
+      checks.push((t) => filters.statuses.includes(t.status));
     }
     if (search) {
       const q = search.toLowerCase();
-      filtered = filtered.filter(
-        (t) =>
-          t.issue_url.toLowerCase().includes(q) ||
-          t.issue_title?.toLowerCase().includes(q) ||
-          t.pr_url?.toLowerCase().includes(q) ||
-          t.note?.toLowerCase().includes(q) ||
-          t.repo_owner?.toLowerCase().includes(q) ||
-          t.repo_name?.toLowerCase().includes(q) ||
-          `${t.repo_owner}/${t.repo_name}#${t.issue_number}`
-            .toLowerCase()
-            .includes(q) ||
-          `#${t.issue_number}`.includes(q)
+      checks.push((t) =>
+        [
+          t.issue_url,
+          t.issue_title,
+          t.pr_url,
+          t.note,
+          t.repo_owner,
+          t.repo_name,
+          `${t.repo_owner}/${t.repo_name}#${t.issue_number}`,
+        ].some((text) => text?.toLowerCase().includes(q))
       );
     }
+    return checks.length > 0
+      ? (t: Task) => checks.every((check) => check(t))
+      : null;
+  }, [yourTurnActive, filters, search]);
+
+  // The parent alone decides the tab and the order of its family.
+  const familyViews = useMemo(() => {
+    const inTab = roleFamilies.filter(({ root }) => {
+      if (activeTab === 'archived') return root.archived;
+      if (root.archived) return false;
+      return (
+        activeTab === 'all' ||
+        getStatusGroup(statusesCrud.statuses, root.status) ===
+          (activeTab as TaskStatusGroup)
+      );
+    });
+    const views = filterFamilies(inTab, matches);
 
     const yourTurnFirst = role === 'reviewer' && !sortChosen;
     // A Whose turn sort saved in the reviewer tab means nothing here.
@@ -244,54 +281,72 @@ export function useTaskTable() {
       sortConfig.key === 'turn' && role !== 'reviewer'
         ? { key: 'created_at', direction: 'desc' }
         : sortConfig;
-    const sorted = [...filtered].sort((a, b) => {
-      if (yourTurnFirst) {
-        const aMine = turnOf(a) === 'me' ? 0 : 1;
-        const bMine = turnOf(b) === 'me' ? 0 : 1;
-        if (aMine !== bMine) return aMine - bMine;
-      }
-      const dir = sort.direction === 'asc' ? 1 : -1;
-      const fieldMap: Record<string, (t: Task) => string | number | null> = {
-        issue: (t) => (t.issue_title || t.issue_url).toLowerCase(),
-        pr: (t) => t.pr_url?.toLowerCase() ?? null,
-        status: (t) => t.status,
-        priority: (t) =>
-          getAttentionScore(t, getStatusGroup(statusesCrud.statuses, t.status)),
-        amount: (t) => t.amount,
-        assigned: (t) => t.assigned_date,
-        payment: (t) => t.payment_date,
-        note: (t) => t.note?.toLowerCase() ?? null,
-        created_at: (t) => t.created_at,
-        updated_at: (t) => t.updated_at,
-        turn: (t) => TURN_RANK[String(turnOf(t))],
-      };
-      const getter = fieldMap[sort.key];
-      if (!getter) return 0;
-      const aVal = getter(a);
-      const bVal = getter(b);
-      if (aVal == null && bVal == null) return 0;
-      if (aVal == null) return dir;
-      if (bVal == null) return -dir;
-      if (typeof aVal === 'string' && typeof bVal === 'string') {
-        return aVal.localeCompare(bVal) * dir;
-      }
-      if (aVal < bVal) return -dir;
-      if (aVal > bVal) return dir;
-      return 0;
-    });
+    const sorted = views
+      .map((v) => v.root)
+      .sort((a, b) => {
+        if (yourTurnFirst) {
+          const aMine = turnOf(a) === 'me' ? 0 : 1;
+          const bMine = turnOf(b) === 'me' ? 0 : 1;
+          if (aMine !== bMine) return aMine - bMine;
+        }
+        const dir = sort.direction === 'asc' ? 1 : -1;
+        const fieldMap: Record<string, (t: Task) => string | number | null> = {
+          issue: (t) => (t.issue_title || t.issue_url).toLowerCase(),
+          pr: (t) => t.pr_url?.toLowerCase() ?? null,
+          status: (t) => t.status,
+          priority: (t) =>
+            getAttentionScore(
+              t,
+              getStatusGroup(statusesCrud.statuses, t.status)
+            ),
+          amount: (t) => t.amount,
+          assigned: (t) => t.assigned_date,
+          payment: (t) => t.payment_date,
+          note: (t) => t.note?.toLowerCase() ?? null,
+          created_at: (t) => t.created_at,
+          updated_at: (t) => t.updated_at,
+          turn: (t) => TURN_RANK[String(turnOf(t))],
+        };
+        const getter = fieldMap[sort.key];
+        if (!getter) return 0;
+        const aVal = getter(a);
+        const bVal = getter(b);
+        if (aVal == null && bVal == null) return 0;
+        if (aVal == null) return dir;
+        if (bVal == null) return -dir;
+        if (typeof aVal === 'string' && typeof bVal === 'string') {
+          return aVal.localeCompare(bVal) * dir;
+        }
+        if (aVal < bVal) return -dir;
+        if (aVal > bVal) return dir;
+        return 0;
+      });
 
-    return groupAdjacent(sorted);
+    const byRoot = new Map(views.map((v) => [v.root.id, v]));
+    return groupAdjacent(sorted).map((t) => byRoot.get(t.id)!);
   }, [
-    roleTasks,
+    roleFamilies,
     role,
-    yourTurnActive,
+    matches,
     sortChosen,
     statusesCrud.statuses,
     activeTab,
-    search,
     sortConfig,
-    filters,
   ]);
+
+  const rows = useMemo(
+    () =>
+      familyRows(familyViews, openFamilies, openHolds, statusesCrud.statuses),
+    [familyViews, openFamilies, openHolds, statusesCrud.statuses]
+  );
+  const visibleTasks = useMemo(
+    () => rows.flatMap((r) => (r.kind === 'hold' ? [] : [r.task])),
+    [rows]
+  );
+  const countedTasks = useMemo(
+    () => matchedTasks(familyViews, matches),
+    [familyViews, matches]
+  );
 
   // ── Bulk selection ──────────────────────────────────────────────────────
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -300,13 +355,13 @@ export function useTaskTable() {
   // then switching tab/filter/search would keep invisible rows selected and a
   // later bulk action would silently edit tasks the user can no longer see.
   const visibleSelectedIds = useMemo(
-    () => filteredTasks.filter((t) => selectedIds.has(t.id)).map((t) => t.id),
-    [filteredTasks, selectedIds]
+    () => visibleTasks.filter((t) => selectedIds.has(t.id)).map((t) => t.id),
+    [visibleTasks, selectedIds]
   );
 
   const selectedCount = visibleSelectedIds.length;
   const allVisibleSelected =
-    filteredTasks.length > 0 && selectedCount === filteredTasks.length;
+    visibleTasks.length > 0 && selectedCount === visibleTasks.length;
 
   const isSelected = useCallback(
     (id: string) => selectedIds.has(id),
@@ -324,10 +379,10 @@ export function useTaskTable() {
 
   const toggleSelectAll = useCallback(() => {
     setSelectedIds((prev) => {
-      const allSelected = filteredTasks.every((t) => prev.has(t.id));
-      return allSelected ? new Set() : new Set(filteredTasks.map((t) => t.id));
+      const allSelected = visibleTasks.every((t) => prev.has(t.id));
+      return allSelected ? new Set() : new Set(visibleTasks.map((t) => t.id));
     });
-  }, [filteredTasks]);
+  }, [visibleTasks]);
 
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
@@ -340,7 +395,11 @@ export function useTaskTable() {
       description: string,
       targetIds: string[] = visibleSelectedIds
     ) => {
-      const ids = targetIds;
+      // A family is archived and restored whole.
+      const ids =
+        'archived' in updates
+          ? withSubIssues(tasksCrud.tasks, targetIds)
+          : targetIds;
       if (ids.length === 0) return;
 
       // Snapshot the prior values before the write so the toast can offer Undo.
@@ -411,18 +470,54 @@ export function useTaskTable() {
     return handleBulkUpdate({ link_group: null }, 'Unlinked', ids);
   }, [tasksCrud.tasks, visibleSelectedIds, handleBulkUpdate]);
 
+  // Only a row that is not itself nested can take the others in.
+  const nestParents = useMemo(() => {
+    if (visibleSelectedIds.length < 2) return [];
+    const chosen = new Set(visibleSelectedIds);
+    return families.filter((f) => chosen.has(f.root.id)).map((f) => f.root);
+  }, [families, visibleSelectedIds]);
+
+  const handleNest = useCallback(
+    (parentId: string) => {
+      const plan = nestPlan(tasksCrud.tasks, visibleSelectedIds, parentId);
+      if (!plan) return;
+      return handleBulkUpdate(
+        { parent_issue: plan.parent },
+        'Nested',
+        plan.ids
+      );
+    },
+    [tasksCrud.tasks, visibleSelectedIds, handleBulkUpdate]
+  );
+
+  const handleDetach = useCallback(
+    (task: Task) =>
+      // Empty rather than null, or the next sync would nest it again.
+      handleBulkUpdate({ parent_issue: '' }, 'Detached', [task.id]),
+    [handleBulkUpdate]
+  );
+
   const selectionHasLink = useMemo(() => {
     const chosen = new Set(visibleSelectedIds);
     return tasksCrud.tasks.some((t) => chosen.has(t.id) && t.link_group);
   }, [tasksCrud.tasks, visibleSelectedIds]);
 
   const visibleIds = useMemo(
-    () => new Set(filteredTasks.map((t) => t.id)),
-    [filteredTasks]
+    () => new Set(visibleTasks.map((t) => t.id)),
+    [visibleTasks]
   );
+  const brackets = useMemo(() => {
+    const roots = familyViews.map((v) => v.root);
+    return new Map(roots.map((t, i) => [t.id, bracketPart(roots, i)]));
+  }, [familyViews]);
   const getBracket = useCallback(
-    (index: number) => bracketPart(filteredTasks, index),
-    [filteredTasks]
+    (root: Task, isSub: boolean) => {
+      const part = brackets.get(root.id) ?? null;
+      if (!isSub) return part;
+      // Sub-issue rows carry the line on to the next linked parent.
+      return part === 'first' || part === 'middle' ? 'middle' : null;
+    },
+    [brackets]
   );
   const getHiddenPartners = useCallback(
     (task: Task) => hiddenPartners(tasksCrud.tasks, visibleIds, task),
@@ -549,8 +644,10 @@ export function useTaskTable() {
   const handleArchiveTask = useCallback(
     async (id: string, archived: boolean) => {
       try {
-        await tasksCrud.archiveTask(id, archived);
-        toast.success(archived ? 'Task archived' : 'Task unarchived');
+        const ids = withSubIssues(tasksCrud.tasks, [id]);
+        await tasksCrud.updateTasks(ids, { archived });
+        const what = ids.length > 1 ? bulkNoun(ids.length) : 'Task';
+        toast.success(`${what} ${archived ? 'archived' : 'unarchived'}`);
       } catch {
         toast.error('Failed to update');
       }
@@ -594,8 +691,13 @@ export function useTaskTable() {
   return {
     // Data
     tasks: tasksCrud.tasks,
-    roleTasks,
-    filteredTasks,
+    rows,
+    countedTasks,
+    visibleTasks,
+    shownCount: familyViews.length,
+    roleCount: roleFamilies.length,
+    toggleFamily,
+    toggleHold,
 
     // Role
     role,
@@ -652,6 +754,9 @@ export function useTaskTable() {
     handleLink,
     handleUnlink,
     selectionHasLink,
+    nestParents,
+    handleNest,
+    handleDetach,
     getBracket,
     getHiddenPartners,
 

@@ -63,7 +63,11 @@ const openPr = {
   mergeable_state: 'clean',
 };
 
-function stubGithub(prStatus: number, pr: object = {}) {
+function stubGithub(
+  prStatus: number,
+  pr: object = {},
+  issueExtra: object = {}
+) {
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('https://api.github.com', '').split('?')[0];
     if (path === PR || (prStatus !== 200 && path.startsWith(PR))) {
@@ -72,13 +76,17 @@ function stubGithub(prStatus: number, pr: object = {}) {
     if (path.includes('/commits/')) {
       return Response.json({ commit: {}, check_runs: [], statuses: [] });
     }
-    if (path === ISSUE) return Response.json(issue);
+    if (path === ISSUE) return Response.json({ ...issue, ...issueExtra });
     if (path === `${ISSUE}/events`) return Response.json(events);
     return Response.json([]);
   });
 }
 
-async function sync(t: Task, answer: Record<string, unknown> = {}) {
+async function sync(
+  t: Task,
+  answer: Record<string, unknown> = {},
+  onParent?: (taskId: string, parent: string) => Promise<void>
+) {
   const updates: TaskUpdate[] = [];
   const prompts: string[] = [];
   const result = await createSyncGraph().invoke({
@@ -97,6 +105,7 @@ async function sync(t: Task, answer: Record<string, unknown> = {}) {
       updates.push(u);
     },
     onProgress: async () => {},
+    onParent,
     decide: null,
     jevMode: 'off',
     gateThreshold: 0.3,
@@ -164,5 +173,35 @@ describe('whose move a PR under review is', () => {
     expect(updates[0].suggestedStatus).toBe('waiting_on_author');
     expect(prompts[0]).toContain("Whose move on the PR: **the PR author's**");
     expect(prompts[0]).toContain('still a draft');
+  });
+});
+
+describe('the parent of a sub-issue', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const parentsOf = async (t: Task, extra: object) => {
+    stubGithub(200, openPr, extra);
+    const parents: [string, string][] = [];
+    await sync(t, {}, async (id, parent) => {
+      parents.push([id, parent]);
+    });
+    return parents;
+  };
+  const parent_issue_url = 'https://api.github.com/repos/Acme/App/issues/7';
+
+  it('is reported when the row has none yet', async () => {
+    expect(await parentsOf(task(), { parent_issue_url })).toEqual([
+      ['t1', 'acme/app#7'],
+    ]);
+  });
+
+  it('is left alone on a row the user detached', async () => {
+    expect(
+      await parentsOf(task({ parent_issue: '' }), { parent_issue_url })
+    ).toEqual([]);
+  });
+
+  it('is not reported for an issue without one', async () => {
+    expect(await parentsOf(task(), { parent_issue_url: null })).toEqual([]);
   });
 });

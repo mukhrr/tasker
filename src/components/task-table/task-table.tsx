@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 // import { AddColumnButton } from './add-column-button';
 import { ColumnHeader } from './column-header';
 import { TaskRow } from './task-row';
+import { HoldRow } from './family-parts';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTaskTable } from './use-task-table';
 import { getStatusColor, getStatusTotals, getTabTotal } from '@/lib/status';
@@ -58,11 +59,11 @@ export function TaskTable() {
     </th>
   );
   const totalAmount = getTabTotal(
-    ctx.filteredTasks,
+    ctx.countedTasks,
     ctx.statuses,
     ctx.activeTab
   );
-  const statusTotals = getStatusTotals(ctx.filteredTasks, ctx.statuses);
+  const statusTotals = getStatusTotals(ctx.countedTasks, ctx.statuses);
   const isReviewerTab = ctx.role === 'reviewer';
 
   return (
@@ -105,6 +106,8 @@ export function TaskTable() {
         onLink={() => void ctx.handleLink()}
         onUnlink={() => void ctx.handleUnlink()}
         canUnlink={ctx.selectionHasLink}
+        nestParents={ctx.nestParents}
+        onNest={(id) => void ctx.handleNest(id)}
         onClear={ctx.clearSelection}
       />
 
@@ -120,7 +123,7 @@ export function TaskTable() {
                       ctx.selectedCount > 0 && !ctx.allVisibleSelected
                     }
                     onCheckedChange={ctx.toggleSelectAll}
-                    disabled={ctx.filteredTasks.length === 0}
+                    disabled={ctx.visibleTasks.length === 0}
                     aria-label="Select all rows"
                   />
                 </th>
@@ -163,13 +166,13 @@ export function TaskTable() {
               </tr>
             </thead>
             <tbody>
-              {ctx.filteredTasks.length === 0 ? (
+              {ctx.rows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={visibleColumnKeys.length + (isReviewerTab ? 3 : 2)}
                     className="px-4 py-12 text-center text-sm text-muted-foreground"
                   >
-                    {ctx.roleTasks.length === 0
+                    {ctx.roleCount === 0
                       ? isReviewerTab
                         ? 'No reviews yet. Add one below or move a task here from its row menu.'
                         : 'No tasks yet. Add your first task below.'
@@ -177,19 +180,37 @@ export function TaskTable() {
                   </td>
                 </tr>
               ) : (
-                ctx.filteredTasks.map((task, index) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    bracket={ctx.getBracket(index)}
-                    hiddenPartners={ctx.getHiddenPartners(task)}
-                    isSyncing={ctx.syncingTaskIds.has(task.id)}
-                    search={ctx.search}
-                    visibleColumnKeys={visibleColumnKeys}
-                    showTurn={isReviewerTab}
-                    ctx={ctx}
-                  />
-                ))
+                ctx.rows.map((row) =>
+                  row.kind === 'hold' ? (
+                    <HoldRow
+                      key={`hold-${row.root.id}`}
+                      count={row.count}
+                      open={row.open}
+                      last={row.last}
+                      linked={ctx.getBracket(row.root, true) !== null}
+                      colSpan={
+                        visibleColumnKeys.length + (isReviewerTab ? 2 : 1)
+                      }
+                      onToggle={() => ctx.toggleHold(row.root.id)}
+                    />
+                  ) : (
+                    <TaskRow
+                      key={row.task.id}
+                      task={row.task}
+                      place={row}
+                      bracket={ctx.getBracket(
+                        row.kind === 'sub' ? row.root : row.task,
+                        row.kind === 'sub'
+                      )}
+                      hiddenPartners={ctx.getHiddenPartners(row.task)}
+                      isSyncing={ctx.syncingTaskIds.has(row.task.id)}
+                      search={ctx.search}
+                      visibleColumnKeys={visibleColumnKeys}
+                      showTurn={isReviewerTab}
+                      ctx={ctx}
+                    />
+                  )
+                )
               )}
             </tbody>
           </table>
@@ -197,10 +218,10 @@ export function TaskTable() {
         <AddRow onAdd={ctx.handleAddTask} />
       </div>
 
-      {ctx.roleTasks.length > 0 && (
+      {ctx.roleCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm text-muted-foreground">
           <p>
-            {ctx.filteredTasks.length} of {ctx.roleTasks.length} tasks
+            {ctx.shownCount} of {ctx.roleCount} tasks
           </p>
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 tabular-nums">
             {statusTotals.map((total) => (

@@ -128,6 +128,23 @@ export function saveActiveTab(tab: string): void {
   } catch {}
 }
 
+const OPEN_FAMILIES_KEY = 'tasker-open-families';
+
+export function loadOpenFamilies(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const stored = localStorage.getItem(OPEN_FAMILIES_KEY);
+    if (stored) return new Set(JSON.parse(stored) as string[]);
+  } catch {}
+  return new Set();
+}
+
+export function saveOpenFamilies(ids: Set<string>): void {
+  try {
+    localStorage.setItem(OPEN_FAMILIES_KEY, JSON.stringify([...ids]));
+  } catch {}
+}
+
 const DEFAULT_SORT: SortConfig = { key: 'created_at', direction: 'desc' };
 
 export function loadSortConfig(): SortConfig {

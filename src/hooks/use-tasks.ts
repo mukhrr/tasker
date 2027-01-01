@@ -171,6 +171,7 @@ export function useTasks<T extends TaskListItem = Task>(
       archived: false,
       is_reviewer: opts?.isReviewer ? true : null,
       link_group: null,
+      parent_issue: null,
       bz_posted_at: null,
       price_comment_posted_at: null,
       last_synced_at: null,
@@ -336,22 +337,6 @@ export function useTasks<T extends TaskListItem = Task>(
     }
   };
 
-  const archiveTask = async (id: string, archived: boolean) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? ({ ...t, archived } as T) : t))
-    );
-
-    const { error } = await supabase
-      .from('tasks')
-      .update({ archived })
-      .eq('id', id);
-
-    if (error) {
-      await fetchTasks();
-      throw error;
-    }
-  };
-
   return {
     tasks,
     loading,
@@ -363,7 +348,6 @@ export function useTasks<T extends TaskListItem = Task>(
     deleteTask,
     deleteTasks,
     syncTask,
-    archiveTask,
     resetStaleTimer,
     refetch: fetchTasks,
   };

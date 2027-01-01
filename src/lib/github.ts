@@ -61,6 +61,29 @@ export function issueKey(t: {
   ).toLowerCase();
 }
 
+// Unlike issueKey this ignores a comment id: a row linked to a comment on
+// an issue is synced as that issue, so it already tracks it.
+export function issueRef(t: {
+  issue_url: string;
+  repo_owner?: string | null;
+  repo_name?: string | null;
+  issue_number?: number | null;
+}): string {
+  const parsed = parseIssueUrl(t.issue_url);
+  const owner = t.repo_owner ?? parsed?.owner;
+  const repo = t.repo_name ?? parsed?.repo;
+  const number = t.issue_number ?? parsed?.number;
+  return (
+    owner && repo && number ? `${owner}/${repo}#${number}` : t.issue_url
+  ).toLowerCase();
+}
+
+// GitHub names the parent of a sub-issue by its API URL.
+export function parentRef(apiUrl: string | null | undefined): string | null {
+  const m = apiUrl?.match(/\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)$/);
+  return m ? `${m[1]}/${m[2]}#${m[3]}`.toLowerCase() : null;
+}
+
 export interface PrCommentRef {
   owner: string;
   repo: string;

@@ -11,11 +11,14 @@ export function IssueCell({
   issueTitle,
   onChange,
   highlight,
+  compact = false,
 }: {
   issueUrl: string;
   issueTitle: string | null;
   onChange: (title: string | null) => void;
   highlight?: string;
+  /** One line with the bare number, for a sub-issue under its parent. */
+  compact?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(issueTitle ?? '');
@@ -26,6 +29,8 @@ export function IssueCell({
     const trimmed = draft.trim();
     onChange(trimmed || null);
   };
+
+  const issueNumber = shortenGitHubUrl(issueUrl).match(/#\d+/)?.[0];
 
   const TRUNCATE_LENGTH = 80;
   const titleText = issueTitle || shortenGitHubUrl(issueUrl);
@@ -68,9 +73,14 @@ export function IssueCell({
             setDraft(issueTitle ?? '');
             setEditing(true);
           }}
-          className="cursor-pointer text-sm font-medium text-foreground hover:text-primary"
+          className={`cursor-pointer text-sm text-foreground hover:text-primary ${compact ? '' : 'font-medium'}`}
         >
           <HighlightText text={displayTitle} query={highlight ?? ''} />
+          {compact && issueNumber && (
+            <span className="ml-1.5 text-xs text-muted-foreground">
+              <HighlightText text={issueNumber} query={highlight ?? ''} />
+            </span>
+          )}
         </span>
         <a
           href={normalizeUrl(issueUrl)}
@@ -102,7 +112,7 @@ export function IssueCell({
           {titleExpanded ? 'show less' : 'more'}
         </button>
       )}
-      {issueTitle && (
+      {issueTitle && !compact && (
         <div className="mt-0.5 truncate text-xs text-muted-foreground">
           <HighlightText
             text={shortenGitHubUrl(issueUrl)}

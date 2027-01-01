@@ -22,6 +22,7 @@ export interface GitHubIssue {
   updated_at: string;
   closed_at: string | null;
   body: string | null;
+  parent_issue_url?: string | null;
 }
 
 export interface GitHubPullRequest {
