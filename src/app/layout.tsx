@@ -68,10 +68,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${jakarta.variable} ${jetbrainsMono.variable} antialiased`}
-      >
+    // The font variables sit on <html> because globals.css applies font-sans there.
+    <html
+      lang="en"
+      className={`${jakarta.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body className="antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           {children}
           <Toaster />
