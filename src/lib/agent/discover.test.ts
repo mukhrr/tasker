@@ -4,7 +4,6 @@ import {
   linkedIssueNumbers,
   newHits,
   newReviewHits,
-  paymentIssuePr,
   recentAssignment,
   recentReviewRequest,
   searchCutoff,
@@ -122,6 +121,7 @@ describe('discoverAssigned', () => {
       searchReviews: async () => [],
       assignees: async () => [],
       relink: async () => {},
+      moveSubs: async () => {},
       events: async () => [assigned('mukhrr', '2026-11-15T00:00:00Z')],
       trackedRows: async () => [row()],
       offeredUrls: async () => [],
@@ -304,21 +304,6 @@ describe('recentReviewRequest', () => {
   });
 });
 
-describe('paymentIssuePr', () => {
-  it('reads the PR number with and without the due date', () => {
-    expect(
-      paymentIssuePr(
-        '[Due for payment 2026-12-16] Payment issue for E/App PR#108585'
-      )
-    ).toBe(108585);
-    expect(paymentIssuePr('Payment issue for E/App PR#104074')).toBe(104074);
-  });
-
-  it('is null for any other title', () => {
-    expect(paymentIssuePr('[$250] Fix PR#12 crash')).toBeNull();
-  });
-});
-
 describe('linkedIssueNumbers', () => {
   it('lists each issue of the same repo once', () => {
     const body =
@@ -338,12 +323,16 @@ describe('discoverAssigned, review requests', () => {
   const setup = (over: Partial<DiscoveryDeps> = {}) => {
     const inserted: NewTask[] = [];
     const relinked: unknown[] = [];
+    const regrouped: string[] = [];
     const deps: DiscoveryDeps = {
       search: async () => [],
       searchReviews: async () => [pr(7)],
       assignees: async () => [],
       relink: async (id, to) => {
         relinked.push({ id, ...to });
+      },
+      moveSubs: async (from, to) => {
+        regrouped.push(`${from} -> ${to}`);
       },
       events: async () => [requested('mukhrr', '2026-11-15T00:00:00Z')],
       trackedRows: async () => [],
@@ -354,7 +343,7 @@ describe('discoverAssigned, review requests', () => {
       },
       ...over,
     };
-    return { deps, inserted, relinked };
+    return { deps, inserted, relinked, regrouped };
   };
   const run = (deps: DiscoveryDeps) =>
     discoverAssigned(deps, {
@@ -471,6 +460,17 @@ describe('discoverAssigned, review requests', () => {
       },
     ]);
     expect(result.discovered.map((d) => d.taskId)).toEqual(['task-7']);
+  });
+
+  it('moves the PRs under a review row along with it', async () => {
+    const { deps, regrouped } = setup({
+      search: async () => [paymentHit],
+      trackedRows: async () => [reviewRow()],
+    });
+
+    await run(deps);
+
+    expect(regrouped).toEqual(['expensify/app#7 -> expensify/app#900']);
   });
 
   it('never relinks a row for an ordinary assigned issue', async () => {

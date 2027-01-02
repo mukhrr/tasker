@@ -70,7 +70,7 @@ export function issueRef(t: {
   repo_name?: string | null;
   issue_number?: number | null;
 }): string {
-  const parsed = parseIssueUrl(t.issue_url);
+  const parsed = parseTaskUrl(t.issue_url);
   const owner = t.repo_owner ?? parsed?.owner;
   const repo = t.repo_name ?? parsed?.repo;
   const number = t.issue_number ?? parsed?.number;

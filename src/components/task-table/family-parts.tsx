@@ -2,26 +2,35 @@
 
 import type { ReactNode } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
-import { familySummary, type FamilyView } from '@/lib/families';
+import {
+  familySummary,
+  isPrGroup,
+  taskNoun,
+  type FamilyView,
+} from '@/lib/families';
 import type { Task, UserStatus } from '@/types/database';
 
 export function FamilyToggle({
   open,
-  count,
+  family,
   disabled,
   onToggle,
 }: {
   open: boolean;
-  count: number;
+  family: FamilyView<Task>;
   disabled: boolean;
   onToggle: () => void;
 }) {
   const Icon = open ? ChevronDown : ChevronRight;
+  const { subs } = family;
+  const noun = isPrGroup(family)
+    ? taskNoun(subs)
+    : `sub-issue${subs.length === 1 ? '' : 's'}`;
   return (
     <button
       type="button"
       aria-expanded={open}
-      aria-label={`${open ? 'Hide' : 'Show'} ${count} sub-issue${count === 1 ? '' : 's'}`}
+      aria-label={`${open ? 'Hide' : 'Show'} ${subs.length} ${noun}`}
       disabled={disabled}
       onClick={onToggle}
       className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-foreground transition-colors hover:bg-accent disabled:opacity-60"
@@ -38,16 +47,28 @@ export function FamilyMeta({
   family: FamilyView<Task>;
   statuses: UserStatus[];
 }) {
-  const { done, total, attention, rest } = familySummary(family.subs, statuses);
+  const { done, total, toReview, attention, rest } = familySummary(
+    family,
+    statuses
+  );
+  const matched =
+    (family.matched?.length ?? 0) +
+    (isPrGroup(family) && family.rootMatched ? 1 : 0);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
       {family.matched ? (
         <span>
-          {family.matched.length} of {total} match
+          {matched} of {total} match
         </span>
       ) : (
         <span className="font-semibold text-foreground">
           {done}/{total} done
+        </span>
+      )}
+      {toReview > 0 && (
+        <span className="inline-flex items-center gap-1.5 text-foreground">
+          <span className="size-1.5 rounded-full bg-blue-500" />
+          {toReview} to review
         </span>
       )}
       {attention.map((text) => (

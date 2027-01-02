@@ -158,7 +158,7 @@ export function TaskTable() {
                 <th className="w-10 px-2 py-2.5">
                   <AddColumnButton onAdd={ctx.addColumn} />
                 </th> */}
-                <th className="sticky right-0 z-20 w-10 bg-muted px-2 py-2.5 text-left backdrop-blur-sm lg:w-[216px] lg:text-right">
+                <th className="sticky right-0 z-20 w-10 bg-muted px-2 py-2.5 text-left backdrop-blur-sm lg:w-[232px] lg:text-right">
                   <span className="text-sm font-medium text-muted-foreground">
                     Actions
                   </span>

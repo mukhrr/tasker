@@ -134,6 +134,20 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
           .single()
       ).data;
 
+  // Rows name their parent by its link, so they have to follow when it changes.
+  const moveSubs = async (from: string, to: string) => {
+    const { error } = await supabase
+      .from('tasks')
+      .update({ parent_issue: to })
+      .eq('user_id', userId)
+      .eq('parent_issue', from);
+    if (error) {
+      throw new Error(
+        `Could not move the rows under ${from}: ${error.message}`
+      );
+    }
+  };
+
   let discovered: DiscoveredTask[] = [];
   let discoveryErrors: string[] = [];
   if (resumeAfter && syncLog) {
@@ -165,6 +179,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
             .eq('user_id', userId);
           if (error) throw new Error(error.message);
         },
+        moveSubs,
         events: (owner, repo, number) =>
           fetchAllIssueEvents(owner, repo, number, githubToken),
         // Every row, archived and finished ones too, so a closed-out task
@@ -353,7 +368,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
       if (!currentTask) return;
 
       update.suggestedStatus = parentSuggestion(
-        currentTask.status,
+        currentTask,
         update.suggestedStatus,
         subsByParent.get(issueRef(currentTask)) ?? [],
         (finalStatuses as UserStatus[]) ?? []
@@ -432,6 +447,10 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
               .limit(1)
           : { data: null };
         if (target && !existing?.length) {
+          await moveSubs(
+            issueRef(currentTask),
+            issueRef({ issue_url: update.issue_url })
+          );
           updateData.issue_url = update.issue_url;
           updateData.repo_owner = target.owner;
           updateData.repo_name = target.repo;
@@ -477,6 +496,7 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
               prs: currentTask.prs,
               assigned_date: currentTask.assigned_date,
               is_reviewer: isReviewer ?? currentTask.is_reviewer,
+              parent_issue: currentTask.parent_issue,
               note: `Payment moved from ${currentTask.issue_url}`,
             });
             if (insertError) {
@@ -485,6 +505,10 @@ export async function runSync(userId: string, opts: RunSyncOptions = {}) {
               );
             }
           }
+          await moveSubs(
+            issueRef(currentTask),
+            issueRef({ issue_url: update.payment_moved_to })
+          );
           updateData.archived = true;
           const moved = `Payment moved to ${update.payment_moved_to}`;
           updateData.note = currentTask.note

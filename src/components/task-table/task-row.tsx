@@ -18,16 +18,23 @@ import { TextCell } from './cells/text-cell';
 import { NoteCell } from './cells/note-cell';
 import { TurnCell } from './cells/turn-cell';
 import { HighlightText } from './highlight-text';
-import { prList } from '@/lib/prs';
+import { isPrTask, prList } from '@/lib/prs';
 import { taskOwedPosts, taskRole, whoseTurn } from '@/lib/role';
 import { toast } from 'sonner';
 import { Skeleton } from '@/components/ui/skeleton';
+import { AddUnderPicker } from './add-under-picker';
 import { TaskRowActions } from './task-row-actions';
 import { FamilyMeta, FamilyToggle, SubIssueLine } from './family-parts';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Link2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { FamilyRow } from '@/lib/families';
+import {
+  familyTurn,
+  groupAmount,
+  isPrGroup,
+  taskNoun,
+  type FamilyRow,
+} from '@/lib/families';
 import type { BracketPart } from '@/lib/link-groups';
 import type { Task } from '@/types/database';
 import type { ColumnKey } from './column-config';
@@ -53,6 +60,7 @@ interface TaskRowProps {
   showTurn: boolean;
   ctx: Pick<
     TaskTableContext,
+    | 'tasks'
     | 'statuses'
     | 'columns'
     | 'getFieldValue'
@@ -63,6 +71,7 @@ interface TaskRowProps {
     | 'handleSyncTask'
     | 'handleArchiveTask'
     | 'handleResetStaleTimer'
+    | 'handleAddUnder'
     | 'handleDetach'
     | 'toggleFamily'
     | 'isSelected'
@@ -110,20 +119,41 @@ export function TaskRow({
   const isSub = place.kind === 'sub';
   const family =
     place.kind === 'task' && place.family.subs.length > 0 ? place.family : null;
+  const inPrGroup = isSub && isPrTask(place.root);
+  const closedGroup =
+    family && place.kind === 'task' && !place.open && isPrGroup(family)
+      ? family
+      : null;
+  const groupTurn = closedGroup && familyTurn(closedGroup);
+  // The first PR speaks for itself when it is the only one with that turn.
+  const shownTurn =
+    groupTurn && (groupTurn.tasks.length > 1 || groupTurn.turn !== turn)
+      ? groupTurn
+      : null;
+  const turnCell = shownTurn?.turn ? (
+    <TurnCell
+      turn={shownTurn.turn}
+      scope={`${shownTurn.tasks.length} ${taskNoun(shownTurn.tasks)}`}
+    />
+  ) : (
+    <TurnCell turn={turn} owed={owed} onMarkPosted={markPosted} />
+  );
   const subPrCount = family
     ? new Set(family.subs.flatMap((t) => prList(t).map((p) => p.url))).size
     : 0;
 
-  // The parent row carries the reminder for the whole family.
-  const staleRowBg = isSub
-    ? ''
-    : getStaleRowBg(ctx.statuses, task.status, task.status_changed_at);
+  // A parent issue carries the reminder for its sub-issues; grouped PRs each
+  // keep their own.
+  const staleRowBg =
+    isSub && !inPrGroup
+      ? ''
+      : getStaleRowBg(ctx.statuses, task.status, task.status_changed_at);
 
   const rowBg =
     (!task.archived && isPaymentOverdue(task.payment_date, task.status_group)
       ? PAYMENT_OVERDUE_ROW_BG
       : staleRowBg) ||
-    (turn === 'me' && !task.archived
+    ((shownTurn?.turn ?? turn) === 'me' && !task.archived
       ? 'bg-blue-500/5'
       : isSub || family
         ? 'bg-muted/50'
@@ -199,7 +229,7 @@ export function TaskRow({
           <div className="flex items-start gap-2.5">
             <FamilyToggle
               open={place.open}
-              count={family.subs.length}
+              family={family}
               disabled={family.matched !== null}
               onToggle={() => ctx.toggleFamily(task.id)}
             />
@@ -214,9 +244,7 @@ export function TaskRow({
       </td>
 
       {showTurn && !visibleColumnKeys.includes('status') && (
-        <td className="whitespace-nowrap px-3 py-2 sm:px-4">
-          <TurnCell turn={turn} owed={owed} onMarkPosted={markPosted} />
-        </td>
+        <td className="whitespace-nowrap px-3 py-2 sm:px-4">{turnCell}</td>
       )}
 
       {/* Dynamic built-in columns */}
@@ -226,6 +254,7 @@ export function TaskRow({
           // The parent holds the money, so a dash on every sub-issue is noise.
           const blankUntilHover =
             isSub &&
+            !inPrGroup &&
             ((key === 'amount' && task.amount == null) ||
               (key === 'payment' && !task.payment_date));
           const cell = (
@@ -244,6 +273,8 @@ export function TaskRow({
                 search={search}
                 readOnly={task.archived}
                 subPrCount={subPrCount}
+                groupedCount={closedGroup?.subs.length ?? 0}
+                groupTotal={family && groupAmount(family)}
                 ctx={ctx}
               />
             </td>
@@ -252,7 +283,7 @@ export function TaskRow({
             ? [
                 cell,
                 <td key="turn" className="whitespace-nowrap px-3 py-2 sm:px-4">
-                  <TurnCell turn={turn} owed={owed} onMarkPosted={markPosted} />
+                  {turnCell}
                 </td>,
               ]
             : [cell];
@@ -279,6 +310,18 @@ export function TaskRow({
           isStale={Boolean(staleRowBg)}
           isReviewer={role === 'reviewer'}
           onMoveRole={() => ctx.handleMoveRole(task, role !== 'reviewer')}
+          addUnder={
+            isSub || task.archived
+              ? undefined
+              : (close) => (
+                  <AddUnderPicker
+                    root={task}
+                    tasks={ctx.tasks}
+                    onAdd={(ids) => void ctx.handleAddUnder(task, ids)}
+                    onClose={close}
+                  />
+                )
+          }
           onDetach={isSub ? () => void ctx.handleDetach(task) : undefined}
           onSync={() => ctx.handleSyncTask(task.id)}
           onDelete={() => {
@@ -315,6 +358,8 @@ function CellContent({
   search,
   readOnly,
   subPrCount,
+  groupedCount,
+  groupTotal,
   ctx,
 }: {
   columnKey: ColumnKey;
@@ -324,6 +369,10 @@ function CellContent({
   readOnly?: boolean;
   /** PRs across a parent's sub-issues, shown while it has none itself. */
   subPrCount: number;
+  /** Rows folded under this one while its PR group is closed. */
+  groupedCount: number;
+  /** What the whole PR group pays, shown under the first PR's amount. */
+  groupTotal: number | null;
   ctx: Pick<
     TaskTableContext,
     | 'statuses'
@@ -352,6 +401,7 @@ function CellContent({
           task={task}
           onChange={(updates) => ctx.handleUpdateTask(task.id, updates)}
           highlight={search}
+          groupedCount={groupedCount}
           emptyLabel={
             subPrCount > 0
               ? `${subPrCount} PR${subPrCount === 1 ? '' : 's'}`
@@ -391,10 +441,17 @@ function CellContent({
       return isSyncing && !task.amount ? (
         <Skeleton className="h-4 w-14" />
       ) : (
-        <AmountCell
-          value={task.amount}
-          onChange={(amount) => ctx.handleUpdateTask(task.id, { amount })}
-        />
+        <>
+          <AmountCell
+            value={task.amount}
+            onChange={(amount) => ctx.handleUpdateTask(task.id, { amount })}
+          />
+          {groupTotal !== null && (
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              ${groupTotal.toLocaleString('en-US')} in all
+            </div>
+          )}
+        </>
       );
 
     case 'assigned':

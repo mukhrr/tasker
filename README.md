@@ -128,6 +128,10 @@ Some task shapes get special handling:
 - **Sub-issues**: GitHub names an issue's parent, and the sync stores it (`tasks.parent_issue`). When the
   parent is a task too, its sub-issues nest under it in the table and the family counts as one job; the
   parent's status picks the tab. Once a sub-issue has started, the sync suggests `reviewing` for the parent.
+- **PR groups**: **Add under this** on a row puts other tasks under it, also through `tasks.parent_issue`.
+  PRs under a first PR stay separate work: each keeps its status, amount and payment date, and the group
+  stays in the tab of the one that is furthest behind. When the sync swaps a task's link, for a payment issue or
+  for the issue a lead became, the tasks under it move along.
 - **Several PRs**: the sync lists every PR by the same author that says it fixes the issue (`tasks.prs`);
   one that only mentions it is left out. `pr_url` is the current PR, which the status is read from. It moves to
   a newer open PR once the current one is merged or closed.

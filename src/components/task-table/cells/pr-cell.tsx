@@ -86,12 +86,15 @@ export function PrCell({
   highlight = '',
   emptyLabel = '—',
   readOnly = false,
+  groupedCount = 0,
 }: {
   task: Pick<Task, 'pr_url' | 'prs' | 'issue_number' | 'issue_url'>;
   onChange?: (updates: Pick<Task, 'pr_url' | 'prs'>) => void;
   highlight?: string;
   emptyLabel?: string;
   readOnly?: boolean;
+  /** Rows folded under this one while its PR group is closed. */
+  groupedCount?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState('');
@@ -148,6 +151,14 @@ export function PrCell({
               query={highlight}
             />
           </PrLink>
+          {groupedCount > 0 && more < 1 && (
+            <span
+              title={`${groupedCount} more in this group`}
+              className="shrink-0 text-xs text-muted-foreground"
+            >
+              +{groupedCount}
+            </span>
+          )}
         </>
       )}
       {readOnly && more < 1 ? (

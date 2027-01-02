@@ -4,7 +4,9 @@ import {
   addPr,
   currentPr,
   fixesIssue,
+  isPrTask,
   mergePrs,
+  paymentIssuePr,
   prList,
   removePr,
 } from './prs';
@@ -196,5 +198,44 @@ describe('editing the list', () => {
 
   it('rejects a link that is not a PR', () => {
     expect(addPr(task, 'https://github.com/acme/app/issues/3')).toBeNull();
+  });
+});
+
+describe('paymentIssuePr', () => {
+  it('reads the PR number with and without the due date', () => {
+    expect(
+      paymentIssuePr(
+        '[Due for payment 2026-12-16] Payment issue for E/App PR#108585'
+      )
+    ).toBe(108585);
+    expect(paymentIssuePr('Payment issue for E/App PR#104074')).toBe(104074);
+  });
+
+  it('is null for any other title', () => {
+    expect(paymentIssuePr('[$250] Fix PR#12 crash')).toBeNull();
+  });
+});
+
+describe('isPrTask', () => {
+  const task = (issue_url: string, issue_title: string | null = null) => ({
+    issue_url,
+    issue_title,
+  });
+
+  it('is a row linked to a PR, or to the payment issue that replaced it', () => {
+    expect(isPrTask(task(url(7)))).toBe(true);
+    expect(
+      isPrTask(
+        task(
+          'https://github.com/acme/app/issues/900',
+          'Payment issue for E/App PR#7'
+        )
+      )
+    ).toBe(true);
+  });
+
+  it('is not an issue, nor a comment on a PR', () => {
+    expect(isPrTask(task('https://github.com/acme/app/issues/7'))).toBe(false);
+    expect(isPrTask(task(`${url(7)}#issuecomment-3`))).toBe(false);
   });
 });

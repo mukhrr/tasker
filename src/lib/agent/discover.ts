@@ -5,6 +5,7 @@ import {
   parsePrCommentUrl,
   parsePrUrl,
 } from '@/lib/github';
+import { paymentIssuePr } from '@/lib/prs';
 import type { Task, TaskStatusGroup } from '@/types/database';
 import type { GitHubEvent } from '@/types/github';
 
@@ -129,13 +130,6 @@ export function recentReviewRequest(
   );
 }
 
-// Expensify pays a review of a PR without a payable issue on a new one,
-// titled "[Due for payment 2026-12-16] Payment issue for E/App PR#108585".
-export function paymentIssuePr(title: string): number | null {
-  const m = title.match(/Payment issue for \S+ PR\s*#(\d+)/i);
-  return m ? parseInt(m[1], 10) : null;
-}
-
 const LINKED_ISSUES_MAX = 3;
 
 export function linkedIssueNumbers(
@@ -178,6 +172,8 @@ export interface DiscoveryDeps {
   searchReviews(since: string): Promise<SearchHit[]>;
   assignees(owner: string, repo: string, number: number): Promise<string[]>;
   relink(taskId: string, to: Relink): Promise<void>;
+  // Points the rows under `from` at `to`; both are issueRef values.
+  moveSubs(from: string, to: string): Promise<void>;
   events(owner: string, repo: string, number: number): Promise<GitHubEvent[]>;
   trackedRows(): Promise<TrackedRow[]>;
   // Issue URLs that syncs since the given date inserted.
@@ -238,6 +234,11 @@ export async function discoverAssigned(
         : undefined;
       if (reviewRow?.id) {
         const origin = `From PR review: ${reviewRow.issue_url}`;
+        // Before the relink: if that fails, the next sync repeats both.
+        await deps.moveSubs(
+          issueRef(reviewRow),
+          issueRef({ issue_url: hit.html_url })
+        );
         await deps.relink(reviewRow.id, {
           issue_url: hit.html_url,
           issue_title: hit.title,

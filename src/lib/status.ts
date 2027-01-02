@@ -274,10 +274,9 @@ export function getStatusTotals(
 
 export type TaskTab = 'all' | TaskStatusGroup | 'archived';
 
-/** Tasks under each table tab, before search and filters. */
+/** Rows under each table tab, before search and filters. */
 export function getTabCounts(
-  tasks: Pick<Task, 'status' | 'archived'>[],
-  statuses: UserStatus[]
+  tabs: Exclude<TaskTab, 'all'>[]
 ): Record<TaskTab, number> {
   const counts: Record<TaskTab, number> = {
     all: 0,
@@ -287,29 +286,26 @@ export function getTabCounts(
     complete: 0,
     archived: 0,
   };
-  for (const t of tasks) {
-    if (t.archived) {
-      counts.archived += 1;
-      continue;
-    }
-    counts.all += 1;
-    counts[getStatusGroup(statuses, t.status)] += 1;
+  for (const tab of tabs) {
+    counts[tab] += 1;
+    if (tab !== 'archived') counts.all += 1;
   }
   return counts;
 }
 
 /**
- * Sum shown under the table. The All tab leaves completed tasks out, so it
- * reads as money still to come.
+ * Sum shown under the table: money still to come, so completed tasks count
+ * only under Complete and Archived.
  */
 export function getTabTotal(
   tasks: Pick<Task, 'status' | 'amount'>[],
   statuses: UserStatus[],
   tab: string
 ): number {
+  const withCompleted = tab === 'complete' || tab === 'archived';
   return tasks.reduce(
     (sum, t) =>
-      tab === 'all' && getStatusGroup(statuses, t.status) === 'complete'
+      !withCompleted && getStatusGroup(statuses, t.status) === 'complete'
         ? sum
         : sum + (t.amount ?? 0),
     0

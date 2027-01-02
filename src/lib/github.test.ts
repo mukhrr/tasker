@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchAllIssueEvents,
+  issueRef,
   parseTaskUrl,
   searchAssignedIssues,
   shortRef,
@@ -104,5 +105,19 @@ describe('shortRef', () => {
   it('reads a markdown link and leaves anything else as is', () => {
     expect(shortRef(`[${issue}](${issue})`)).toBe('#111391');
     expect(shortRef('https://example.com/a')).toBe('https://example.com/a');
+  });
+});
+
+describe('issueRef', () => {
+  const ref = (issue_url: string) => issueRef({ issue_url });
+
+  it('names an issue and a PR by number, also without the columns', () => {
+    expect(ref('https://github.com/Acme/App/issues/7')).toBe('acme/app#7');
+    expect(ref('https://github.com/Acme/App/pull/8')).toBe('acme/app#8');
+  });
+
+  it('keeps a comment on a PR apart from the PR', () => {
+    const lead = 'https://github.com/Acme/App/pull/8#issuecomment-3';
+    expect(ref(lead)).toBe(lead.toLowerCase());
   });
 });

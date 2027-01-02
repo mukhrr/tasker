@@ -11,11 +11,17 @@ export function TurnCell({
   turn,
   owed,
   onMarkPosted,
+  scope,
 }: {
   turn: Turn;
   owed?: OwedPosts;
   onMarkPosted?: (which: Post) => void;
+  /** What a closed group's turn is about, like "2 PRs". */
+  scope?: string;
 }) {
+  const about = scope && (
+    <span className="font-normal text-muted-foreground"> · {scope}</span>
+  );
   if (turn === 'me') {
     const posts: { key: Post; text: string }[] = [];
     if (owed?.bz) posts.push({ key: 'bz', text: 'BZ' });
@@ -24,7 +30,10 @@ export function TurnCell({
     return (
       <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
         <span className="size-2 rounded-full bg-blue-500" />
-        You
+        <span>
+          You
+          {about}
+        </span>
         {posts.length > 0 && (
           <span className="font-normal">
             {' · post '}
@@ -48,10 +57,10 @@ export function TurnCell({
     );
   }
   if (turn === 'author') {
-    return <span className="text-sm text-muted-foreground">Author</span>;
+    return <span className="text-sm text-muted-foreground">Author{about}</span>;
   }
   if (turn === 'merge') {
-    return <span className="text-sm text-muted-foreground">Merge</span>;
+    return <span className="text-sm text-muted-foreground">Merge{about}</span>;
   }
   return <span className="text-sm text-muted-foreground">—</span>;
 }

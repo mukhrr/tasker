@@ -115,17 +115,14 @@ describe('tab counts and totals', () => {
 
   it('counts each tab, with archived tasks only under Archived', () => {
     expect(
-      getTabCounts(
-        [
-          task('assigned'),
-          task('merged'),
-          task('merged', { archived: true }),
-          task('submit'),
-          task('paid'),
-          task('paid'),
-        ],
-        statuses
-      )
+      getTabCounts([
+        'todo',
+        'in_progress',
+        'archived',
+        'pending',
+        'complete',
+        'complete',
+      ])
     ).toEqual({
       all: 5,
       todo: 1,
@@ -136,13 +133,15 @@ describe('tab counts and totals', () => {
     });
   });
 
-  it('leaves paid tasks out of the All total only', () => {
+  it('counts paid tasks only where the tab is about them', () => {
     const tasks = [
       task('submit', { amount: 250 }),
       task('merged', { amount: null }),
       task('paid', { amount: 1000 }),
     ];
     expect(getTabTotal(tasks, statuses, 'all')).toBe(250);
+    // A PR group waits in Pending until its last PR is paid.
+    expect(getTabTotal(tasks, statuses, 'pending')).toBe(250);
     expect(getTabTotal([tasks[2]], statuses, 'complete')).toBe(1000);
     expect(getTabTotal(tasks, statuses, 'archived')).toBe(1250);
   });

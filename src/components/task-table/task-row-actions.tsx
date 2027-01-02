@@ -1,7 +1,9 @@
 'use client';
 
+import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
+  ListPlus,
   RefreshCw,
   Trash2,
   Eye,
@@ -19,6 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent } from '@/components/ui/popover';
 import {
   Tooltip,
   TooltipTrigger,
@@ -53,6 +56,7 @@ export function TaskRowActions({
   isStale,
   isReviewer,
   onMoveRole,
+  addUnder,
   onDetach,
   onSync,
   onDelete,
@@ -69,6 +73,8 @@ export function TaskRowActions({
   isStale: boolean;
   isReviewer: boolean;
   onMoveRole: () => void;
+  /** Rows that can take others in: renders the picker for them. */
+  addUnder?: (close: () => void) => ReactNode;
   /** Sub-issues only: takes the row out of its family. Its parent decides the
    * role tab, so this stands in for the move action. */
   onDetach?: () => void;
@@ -80,12 +86,14 @@ export function TaskRowActions({
   onClearHighlight: () => void;
 }) {
   const moveLabel = onDetach
-    ? 'Detach from parent'
+    ? 'Detach from group'
     : isReviewer
       ? 'Move to Committer'
       : 'Move to Reviewer';
   const onMove = onDetach ?? onMoveRole;
   const MoveIcon = onDetach ? CornerLeftUp : ArrowLeftRight;
+  const [adding, setAdding] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
 
   if (isConfirmingDelete) {
     return (
@@ -107,10 +115,23 @@ export function TaskRowActions({
   }
 
   return (
-    <>
+    <div ref={bar}>
       {/* Wide screens: spread the actions out, no menu to open. */}
       <TooltipProvider delay={400}>
         <div className="hidden items-center justify-end gap-0.5 lg:flex">
+          {addUnder && (
+            <InlineAction label="Add under this">
+              <button
+                onClick={() => setAdding(true)}
+                aria-label="Add under this"
+                aria-haspopup="dialog"
+                aria-expanded={adding}
+                className={`${ICON_BUTTON} aria-expanded:bg-muted aria-expanded:text-foreground`}
+              >
+                <ListPlus className="h-4 w-4" />
+              </button>
+            </InlineAction>
+          )}
           {!isArchived && (
             <InlineAction label="Sync">
               <button
@@ -194,6 +215,12 @@ export function TaskRowActions({
           <MoreHorizontal className="h-4 w-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="bottom" sideOffset={4}>
+          {addUnder && (
+            <DropdownMenuItem onClick={() => setAdding(true)}>
+              <ListPlus className="h-3.5 w-3.5" />
+              Add under this
+            </DropdownMenuItem>
+          )}
           {!isArchived && (
             <DropdownMenuItem disabled={isSyncing} onClick={onSync}>
               <RefreshCw
@@ -240,6 +267,19 @@ export function TaskRowActions({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    </>
+
+      {/* One picker for both layouts, so it hangs off the bar they share. */}
+      {addUnder && (
+        <Popover open={adding} onOpenChange={setAdding}>
+          <PopoverContent
+            anchor={bar}
+            align="end"
+            className="w-[min(27rem,calc(100vw-1.5rem))] gap-0 p-0"
+          >
+            {addUnder(() => setAdding(false))}
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
   );
 }

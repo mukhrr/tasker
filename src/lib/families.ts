@@ -1,11 +1,19 @@
 import { issueRef } from '@/lib/github';
-import { getStatusByKey, STATUS_GROUP_ORDER } from '@/lib/status';
+import { isPrTask, paymentIssuePr } from '@/lib/prs';
+import { taskRole, turnOf, type Turn } from '@/lib/role';
+import {
+  getStatusByKey,
+  getStatusGroup,
+  STATUS_GROUP_ORDER,
+  type TaskTab,
+} from '@/lib/status';
 import type { Task, UserStatus } from '@/types/database';
 
 type FamilyTask = Pick<
   Task,
   | 'id'
   | 'issue_url'
+  | 'issue_title'
   | 'repo_owner'
   | 'repo_name'
   | 'issue_number'
@@ -21,6 +29,7 @@ export interface Family<T> {
 export interface FamilyView<T> extends Family<T> {
   /** The sub-issues a search or filter matched; null shows the family as usual. */
   matched: T[] | null;
+  rootMatched: boolean;
 }
 
 export type FamilyRow<T> =
@@ -39,7 +48,9 @@ export function groupFamilies<T extends FamilyTask>(tasks: T[]): Family<T>[] {
   }
   const parentOf = (t: T): T | undefined => {
     const parent = t.parent_issue ? byRef.get(t.parent_issue) : undefined;
-    return parent && parent.archived === t.archived ? parent : undefined;
+    return parent && parent.id !== t.id && parent.archived === t.archived
+      ? parent
+      : undefined;
   };
   const rootOf = (t: T): T => {
     const seen = new Set([t.id]);
@@ -63,18 +74,72 @@ export function groupFamilies<T extends FamilyTask>(tasks: T[]): Family<T>[] {
   return [...families.values()];
 }
 
+type LinkedTask = Pick<Task, 'issue_url' | 'issue_title'>;
+
+/** PRs the user put under a first PR. Each is its own work with its own pay. */
+export function isPrGroup(family: Family<LinkedTask>): boolean {
+  return isPrTask(family.root);
+}
+
+// A parent issue speaks for its sub-issues. The first PR of a group does not.
+function speakers<T extends LinkedTask>({ root, subs }: Family<T>): T[] {
+  return isPrGroup({ root, subs }) ? [root, ...subs] : [root];
+}
+
+/** A PR group stays in the tab of the PR that is furthest behind. */
+export function familyTab<
+  T extends LinkedTask & Pick<Task, 'status' | 'archived'>,
+>(family: Family<T>, statuses: UserStatus[]): Exclude<TaskTab, 'all'> {
+  if (family.root.archived) return 'archived';
+  const groups = new Set(
+    speakers(family).map((t) => getStatusGroup(statuses, t.status))
+  );
+  return STATUS_GROUP_ORDER.find((g) => groups.has(g)) ?? 'todo';
+}
+
+const TURN_ORDER: Turn[] = ['me', 'author', 'merge'];
+
+/** Whose turn it is, and the rows it is about. */
+export function familyTurn<T extends LinkedTask & Parameters<typeof turnOf>[0]>(
+  family: Family<T>
+): { turn: Turn; tasks: T[] } {
+  const tasks = speakers(family);
+  for (const turn of TURN_ORDER) {
+    const waiting = tasks.filter((t) => turnOf(t) === turn);
+    if (waiting.length > 0) return { turn, tasks: waiting };
+  }
+  return { turn: null, tasks: [] };
+}
+
+/** What a PR group pays in all, once a PR under the first has an amount. */
+export function groupAmount<T extends LinkedTask & Pick<Task, 'amount'>>(
+  family: Family<T>
+): number | null {
+  if (!isPrGroup(family) || !family.subs.some((t) => t.amount)) return null;
+  return speakers(family).reduce((sum, t) => sum + (t.amount ?? 0), 0);
+}
+
+export function taskNoun(tasks: LinkedTask[]): string {
+  const prs = tasks.filter(isPrTask).length;
+  const noun = prs === tasks.length ? 'PR' : prs === 0 ? 'issue' : 'task';
+  return tasks.length === 1 ? noun : `${noun}s`;
+}
+
 /** One row per family: what the tabs and Active Issues count. */
 export function topLevelTasks<T extends FamilyTask>(tasks: T[]): T[] {
   return groupFamilies(tasks).map((f) => f.root);
 }
 
-/** Drops sub-issues without money of their own, which the parent pays for. */
+/**
+ * Drops sub-issues without money of their own, which the parent pays for.
+ * In a PR group every PR is paid, so all of them stay.
+ */
 export function payableTasks<T extends FamilyTask & Pick<Task, 'amount'>>(
   tasks: T[]
 ): T[] {
   return groupFamilies(tasks).flatMap((f) => [
     f.root,
-    ...f.subs.filter((t) => t.amount),
+    ...f.subs.filter((t) => t.amount || isPrGroup(f)),
   ]);
 }
 
@@ -90,11 +155,31 @@ function inSentence(label: string): string {
   return label === label.toUpperCase() ? label : label.toLowerCase();
 }
 
+type ReviewTask = Pick<Task, 'status' | 'is_reviewer'>;
+
+function needsReview(task: ReviewTask): boolean {
+  return (
+    taskRole(task) === 'reviewer' &&
+    (task.status === 'assigned' || task.status === 'review_due')
+  );
+}
+
 export function familySummary(
-  subs: Pick<Task, 'status'>[],
+  family: Family<LinkedTask & ReviewTask>,
   statuses: UserStatus[]
-): { done: number; total: number; attention: string[]; rest: string[] } {
-  const open = subs.filter((t) => !isDone(t, statuses));
+): {
+  done: number;
+  total: number;
+  /** PRs of a group that wait for the user's review. */
+  toReview: number;
+  attention: string[];
+  rest: string[];
+} {
+  const ofPrs = isPrGroup(family);
+  const tasks = ofPrs ? speakers(family) : family.subs;
+  const unfinished = tasks.filter((t) => !isDone(t, statuses));
+  const review = ofPrs ? unfinished.filter(needsReview) : [];
+  const open = unfinished.filter((t) => !review.includes(t));
   const attention: string[] = [];
   const rest: string[] = [];
   for (const key of new Set(open.map((t) => t.status))) {
@@ -110,22 +195,30 @@ export function familySummary(
     }
   }
   return {
-    done: subs.length - open.length,
-    total: subs.length,
+    done: tasks.length - unfinished.length,
+    total: tasks.length,
+    toReview: review.length,
     attention,
     rest,
   };
 }
 
-function orderSubs<T extends Pick<Task, 'status' | 'issue_number'>>(
+// Sub-issues read as progress on the parent, done ones first. In a PR group
+// the next PR to review comes first instead.
+function orderSubs<T extends ReviewTask & Pick<Task, 'issue_number'>>(
   subs: T[],
+  ofPrs: boolean,
   statuses: UserStatus[]
 ): T[] {
   const rank = (t: T): number => {
-    if (ATTENTION_STATUSES.includes(t.status)) return -1;
+    if (ATTENTION_STATUSES.includes(t.status)) return -2;
+    if (ofPrs && needsReview(t)) return -1;
     if (t.status === HOLD) return STATUS_GROUP_ORDER.length;
-    const group = getStatusByKey(statuses, t.status)?.group_name ?? 'todo';
-    return STATUS_GROUP_ORDER.length - 1 - STATUS_GROUP_ORDER.indexOf(group);
+    if (ofPrs && isDone(t, statuses)) return STATUS_GROUP_ORDER.length - 1;
+    const progress = STATUS_GROUP_ORDER.indexOf(
+      getStatusGroup(statuses, t.status)
+    );
+    return ofPrs ? progress : STATUS_GROUP_ORDER.length - 1 - progress;
   };
   return [...subs].sort(
     (a, b) => rank(a) - rank(b) || (a.issue_number ?? 0) - (b.issue_number ?? 0)
@@ -136,11 +229,14 @@ export function filterFamilies<T>(
   families: Family<T>[],
   matches: ((task: T) => boolean) | null
 ): FamilyView<T>[] {
-  if (!matches) return families.map((f) => ({ ...f, matched: null }));
+  if (!matches) {
+    return families.map((f) => ({ ...f, matched: null, rootMatched: false }));
+  }
   return families.flatMap((f): FamilyView<T>[] => {
     const matched = f.subs.filter(matches);
-    if (matched.length > 0) return [{ ...f, matched }];
-    return matches(f.root) ? [{ ...f, matched: null }] : [];
+    const rootMatched = matches(f.root);
+    if (matched.length > 0) return [{ ...f, matched, rootMatched }];
+    return rootMatched ? [{ ...f, matched: null, rootMatched }] : [];
   });
 }
 
@@ -155,7 +251,7 @@ export function matchedTasks<T>(
 }
 
 export function familyRows<
-  T extends Pick<Task, 'id' | 'status' | 'issue_number'>,
+  T extends LinkedTask & ReviewTask & Pick<Task, 'id' | 'issue_number'>,
 >(
   views: FamilyView<T>[],
   openIds: Set<string>,
@@ -168,7 +264,7 @@ export function familyRows<
     const rows: FamilyRow<T>[] = [{ kind: 'task', task: root, family, open }];
     if (!open) return rows;
 
-    const ordered = orderSubs(matched ?? subs, statuses);
+    const ordered = orderSubs(matched ?? subs, isPrGroup(family), statuses);
     const held = ordered.filter((t) => t.status === HOLD);
     const fold =
       matched === null && held.length > 1 && held.length < ordered.length;
@@ -216,5 +312,44 @@ export function nestPlan<T extends FamilyTask>(
   return {
     ids: selected.filter((id) => id !== parentId),
     parent: issueRef(family.root),
+  };
+}
+
+const FILLER_WORDS = new Set(
+  'an and for from in of on or the to when with'.split(' ')
+);
+
+// Tags like [$175] and [HOLD ...] say nothing about what the work is.
+function titleWords(title: string | null): string[] {
+  if (!title || paymentIssuePr(title) !== null) return [];
+  const words = title
+    .toLowerCase()
+    .replace(/\[[^\]]*\]/g, ' ')
+    .match(/[a-z]{2,}/g);
+  return [...new Set(words)].filter((w) => !FILLER_WORDS.has(w));
+}
+
+function similarTitles(a: string | null, b: string | null): boolean {
+  const x = titleWords(a);
+  const y = new Set(titleWords(b));
+  const shared = x.filter((w) => y.has(w)).length;
+  return shared >= 3 && shared / Math.min(x.length, y.size) >= 0.6;
+}
+
+/** Rows that can go under `root`: not nested yet and under the same role. */
+export function addCandidates<
+  T extends FamilyTask & Pick<Task, 'is_reviewer' | 'status_group'>,
+>(tasks: T[], root: T): { similar: T[]; others: T[] } {
+  const free = topLevelTasks(tasks).filter(
+    (t) => t.id !== root.id && !t.archived && taskRole(t) === taskRole(root)
+  );
+  const similar = free.filter((t) =>
+    similarTitles(root.issue_title, t.issue_title)
+  );
+  return {
+    similar,
+    others: free.filter(
+      (t) => !similar.includes(t) && t.status_group !== 'complete'
+    ),
   };
 }

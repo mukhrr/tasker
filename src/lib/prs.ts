@@ -1,7 +1,24 @@
-import { parsePrUrl } from '@/lib/github';
+import { parsePrUrl, parseTaskUrl } from '@/lib/github';
 import type { Task, TaskPr } from '@/types/database';
 
 type PrTask = Pick<Task, 'pr_url' | 'prs'>;
+
+// Expensify pays a review of a PR without a payable issue on a new one,
+// titled "[Due for payment 2026-12-16] Payment issue for E/App PR#108585".
+export function paymentIssuePr(title: string): number | null {
+  const m = title.match(/Payment issue for \S+ PR\s*#(\d+)/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+/** A row about one PR. The sync later swaps its link for the payment issue. */
+export function isPrTask(
+  task: Pick<Task, 'issue_url' | 'issue_title'>
+): boolean {
+  return (
+    parseTaskUrl(task.issue_url)?.isPr === true ||
+    paymentIssuePr(task.issue_title ?? '') !== null
+  );
+}
 
 function prKey(url: string): string {
   const pr = parsePrUrl(url);

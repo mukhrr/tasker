@@ -16,12 +16,17 @@ import type { TaskRole } from '@/lib/role';
 import { useRoleParam } from '@/hooks/use-role-param';
 import {
   familyRows,
+  familyTab,
+  familyTurn,
   filterFamilies,
   groupFamilies,
+  isPrGroup,
   matchedTasks,
   nestPlan,
+  taskNoun,
   withSubIssues,
 } from '@/lib/families';
+import { shortRef } from '@/lib/github';
 import {
   bracketPart,
   groupAdjacent,
@@ -29,7 +34,7 @@ import {
   linkPlan,
   unlinkPlan,
 } from '@/lib/link-groups';
-import type { Task, TaskStatusGroup } from '@/types/database';
+import type { Task } from '@/types/database';
 import type { ColumnKey, SortConfig, TaskFilters } from './column-config';
 import {
   loadVisibleColumns,
@@ -209,8 +214,7 @@ export function useTaskTable() {
   const tabCounts = useMemo(
     () =>
       getTabCounts(
-        roleFamilies.map((f) => f.root),
-        statusesCrud.statuses
+        roleFamilies.map((f) => familyTab(f, statusesCrud.statuses))
       ),
     [roleFamilies, statusesCrud.statuses]
   );
@@ -221,6 +225,13 @@ export function useTaskTable() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      saveOpenFamilies(next);
+      return next;
+    });
+  }, []);
+  const openFamily = useCallback((id: string) => {
+    setOpenFamilies((prev) => {
+      const next = new Set(prev).add(id);
       saveOpenFamilies(next);
       return next;
     });
@@ -263,16 +274,10 @@ export function useTaskTable() {
       : null;
   }, [yourTurnActive, filters, search]);
 
-  // The parent alone decides the tab and the order of its family.
   const familyViews = useMemo(() => {
-    const inTab = roleFamilies.filter(({ root }) => {
-      if (activeTab === 'archived') return root.archived;
-      if (root.archived) return false;
-      return (
-        activeTab === 'all' ||
-        getStatusGroup(statusesCrud.statuses, root.status) ===
-          (activeTab as TaskStatusGroup)
-      );
+    const inTab = roleFamilies.filter((f) => {
+      const tab = familyTab(f, statusesCrud.statuses);
+      return activeTab === 'all' ? tab !== 'archived' : tab === activeTab;
     });
     const views = filterFamilies(inTab, matches);
 
@@ -282,12 +287,16 @@ export function useTaskTable() {
       sortConfig.key === 'turn' && role !== 'reviewer'
         ? { key: 'created_at', direction: 'desc' }
         : sortConfig;
+    const byRoot = new Map(views.map((v) => [v.root.id, v]));
+    const turnAt = (t: Task) => familyTurn(byRoot.get(t.id)!).turn;
+    const attention = (t: Task) =>
+      getAttentionScore(t, getStatusGroup(statusesCrud.statuses, t.status));
     const sorted = views
       .map((v) => v.root)
       .sort((a, b) => {
         if (yourTurnFirst) {
-          const aMine = turnOf(a) === 'me' ? 0 : 1;
-          const bMine = turnOf(b) === 'me' ? 0 : 1;
+          const aMine = turnAt(a) === 'me' ? 0 : 1;
+          const bMine = turnAt(b) === 'me' ? 0 : 1;
           if (aMine !== bMine) return aMine - bMine;
         }
         const dir = sort.direction === 'asc' ? 1 : -1;
@@ -295,18 +304,19 @@ export function useTaskTable() {
           issue: (t) => (t.issue_title || t.issue_url).toLowerCase(),
           pr: (t) => t.pr_url?.toLowerCase() ?? null,
           status: (t) => t.status,
-          priority: (t) =>
-            getAttentionScore(
-              t,
-              getStatusGroup(statusesCrud.statuses, t.status)
-            ),
+          priority: (t) => {
+            const family = byRoot.get(t.id)!;
+            return isPrGroup(family)
+              ? Math.max(...[t, ...family.subs].map(attention))
+              : attention(t);
+          },
           amount: (t) => t.amount,
           assigned: (t) => t.assigned_date,
           payment: (t) => t.payment_date,
           note: (t) => t.note?.toLowerCase() ?? null,
           created_at: (t) => t.created_at,
           updated_at: (t) => t.updated_at,
-          turn: (t) => TURN_RANK[String(turnOf(t))],
+          turn: (t) => TURN_RANK[String(turnAt(t))],
         };
         const getter = fieldMap[sort.key];
         if (!getter) return 0;
@@ -323,7 +333,6 @@ export function useTaskTable() {
         return 0;
       });
 
-    const byRoot = new Map(views.map((v) => [v.root.id, v]));
     return groupAdjacent(sorted).map((t) => byRoot.get(t.id)!);
   }, [
     roleFamilies,
@@ -394,7 +403,8 @@ export function useTaskTable() {
     async (
       updates: Partial<Task>,
       description: string,
-      targetIds: string[] = visibleSelectedIds
+      targetIds: string[] = visibleSelectedIds,
+      message?: string
     ) => {
       // A family is archived and restored whole.
       const ids =
@@ -424,7 +434,7 @@ export function useTaskTable() {
 
       try {
         await tasksCrud.updateTasks(ids, updates);
-        toast.success(`${description} for ${bulkNoun(ids.length)}`, {
+        toast.success(message ?? `${description} for ${bulkNoun(ids.length)}`, {
           action: {
             label: 'Undo',
             onClick: () => {
@@ -489,6 +499,22 @@ export function useTaskTable() {
       );
     },
     [tasksCrud.tasks, visibleSelectedIds, handleBulkUpdate]
+  );
+
+  const handleAddUnder = useCallback(
+    (root: Task, ids: string[]) => {
+      const plan = nestPlan(tasksCrud.tasks, ids, root.id);
+      if (!plan) return;
+      const added = tasksCrud.tasks.filter((t) => plan.ids.includes(t.id));
+      openFamily(root.id);
+      return handleBulkUpdate(
+        { parent_issue: plan.parent },
+        'Adding to the group',
+        plan.ids,
+        `${added.length} ${taskNoun(added)} added under ${shortRef(root.issue_url)}`
+      );
+    },
+    [tasksCrud.tasks, handleBulkUpdate, openFamily]
   );
 
   const handleDetach = useCallback(
@@ -757,6 +783,7 @@ export function useTaskTable() {
     selectionHasLink,
     nestParents,
     handleNest,
+    handleAddUnder,
     handleDetach,
     getBracket,
     getHiddenPartners,

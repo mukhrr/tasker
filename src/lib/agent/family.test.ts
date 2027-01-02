@@ -12,18 +12,23 @@ const statuses = [
 const PR = 'https://github.com/acme/app/pull/5';
 const idle = { status: 'assigned', pr_url: null };
 const withPr = { status: 'assigned', pr_url: PR };
+const parent = (status: string, issue_url?: string) => ({
+  status,
+  issue_url: issue_url ?? 'https://github.com/acme/app/issues/1',
+  issue_title: null,
+});
 
 describe('parentSuggestion', () => {
   it('moves an assigned parent to review once a sub-issue has a PR', () => {
     expect(
-      parentSuggestion('assigned', 'assigned', [idle, withPr], statuses)
+      parentSuggestion(parent('assigned'), 'assigned', [idle, withPr], statuses)
     ).toBe('reviewing');
   });
 
   it('counts a sub-issue that is already in progress', () => {
     expect(
       parentSuggestion(
-        'assigned',
+        parent('assigned'),
         'assigned',
         [{ status: 'reviewing', pr_url: null }],
         statuses
@@ -34,7 +39,7 @@ describe('parentSuggestion', () => {
   it('leaves the parent while no sub-issue has started', () => {
     expect(
       parentSuggestion(
-        'assigned',
+        parent('assigned'),
         'assigned',
         [idle, { status: 'hold', pr_url: null }],
         statuses
@@ -43,26 +48,43 @@ describe('parentSuggestion', () => {
   });
 
   it('never sends a started parent back to assigned', () => {
-    expect(parentSuggestion('reviewing', 'assigned', [withPr], statuses)).toBe(
-      'reviewing'
-    );
+    expect(
+      parentSuggestion(parent('reviewing'), 'assigned', [withPr], statuses)
+    ).toBe('reviewing');
   });
 
   it('keeps any other suggestion', () => {
     expect(
-      parentSuggestion('reviewing', 'awaiting_payment', [withPr], statuses)
+      parentSuggestion(
+        parent('reviewing'),
+        'awaiting_payment',
+        [withPr],
+        statuses
+      )
     ).toBe('awaiting_payment');
   });
 
   it('does nothing for a task without sub-issues', () => {
-    expect(parentSuggestion('reviewing', 'assigned', [], statuses)).toBe(
-      'assigned'
-    );
+    expect(
+      parentSuggestion(parent('reviewing'), 'assigned', [], statuses)
+    ).toBe('assigned');
   });
 
   it('does nothing when the taxonomy has no reviewing status', () => {
     expect(
-      parentSuggestion('assigned', 'assigned', [withPr], statuses.slice(0, 2))
+      parentSuggestion(
+        parent('assigned'),
+        'assigned',
+        [withPr],
+        statuses.slice(0, 2)
+      )
     ).toBe('assigned');
+  });
+
+  it('reads the status of a PR from the PR itself', () => {
+    const first = parent('assigned', 'https://github.com/acme/app/pull/1');
+    expect(parentSuggestion(first, 'assigned', [withPr], statuses)).toBe(
+      'assigned'
+    );
   });
 });
